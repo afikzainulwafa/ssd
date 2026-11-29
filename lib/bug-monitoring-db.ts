@@ -1,11 +1,13 @@
 import { supabase, isSupabaseConfigured } from '@/lib/supabase'
 
+export type IssueCategory = 'Bug' | 'Adjustment' | 'Enhancement'
 export type BugStatus = 'Open' | 'In Progress' | 'Fixed' | 'Verified' | 'Closed'
 export type BugSeverity = 'Critical' | 'High' | 'Medium' | 'Low'
 
 export interface ProjectBug {
   id: string
   title: string
+  category: IssueCategory
   milestoneId: string
   module: string
   severity: BugSeverity
@@ -22,6 +24,7 @@ export const INITIAL_BUGS: ProjectBug[] = [
   {
     id: 'BUG-001',
     title: 'Polyline rute patroli terputus saat GPS loncat koordinat',
+    category: 'Bug',
     milestoneId: 'ms-3',
     module: 'Overview Patroli',
     severity: 'High',
@@ -33,17 +36,32 @@ export const INITIAL_BUGS: ProjectBug[] = [
     updatedAt: '2026-08-10',
   },
   {
-    id: 'BUG-002',
-    title: 'Export CSV pada Analisis Patroli belum menyertakan kolom Shift',
+    id: 'ADJ-002',
+    title: 'Sesuaikan lebar kolom & warna kartu statistik Total/Avg/Min/Max',
+    category: 'Adjustment',
+    milestoneId: 'ms-3',
+    module: 'Utilisasi Kendaraan & GPS',
+    severity: 'Medium',
+    status: 'Open',
+    reporter: 'Tim Bisnis',
+    pic: 'Citra Dewi',
+    notes: 'Ikuti styling accent-bordered cards seperti pada mockup terbaru.',
+    createdAt: '2026-08-11',
+    updatedAt: '2026-08-11',
+  },
+  {
+    id: 'ENH-003',
+    title: 'Tambahkan filter rentang tanggal kustom pada Export CSV',
+    category: 'Enhancement',
     milestoneId: 'ms-3',
     module: 'Analisis Patroli',
-    severity: 'Medium',
+    severity: 'Low',
     status: 'Open',
     reporter: 'Tim Operasional',
     pic: 'Dian Kusuma',
-    notes: 'Saat download CSV kejadian kecepatan >50 km/jam, kolom Shift masih kosong.',
-    createdAt: '2026-08-11',
-    updatedAt: '2026-08-11',
+    notes: 'Permintaan tambahan agar nama file CSV menyertakan periode tanggal aktif.',
+    createdAt: '2026-08-12',
+    updatedAt: '2026-08-12',
   },
 ]
 
@@ -52,6 +70,7 @@ const TABLE = 'project_bugs'
 interface DbBugRow {
   id: string
   title: string
+  category?: string | null
   milestone_id: string
   module: string
   severity: string
@@ -65,9 +84,13 @@ interface DbBugRow {
 }
 
 function rowToBug(row: DbBugRow): ProjectBug {
+  const cat = row.category
+  const validCategory: IssueCategory =
+    cat === 'Adjustment' || cat === 'Enhancement' ? cat : 'Bug'
   return {
     id: row.id,
     title: row.title,
+    category: validCategory,
     milestoneId: row.milestone_id,
     module: row.module,
     severity: row.severity as BugSeverity,
@@ -85,6 +108,7 @@ function bugToRow(bug: ProjectBug): DbBugRow {
   return {
     id: bug.id,
     title: bug.title,
+    category: bug.category || 'Bug',
     milestone_id: bug.milestoneId,
     module: bug.module,
     severity: bug.severity,

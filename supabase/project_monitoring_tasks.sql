@@ -27,10 +27,11 @@ create policy "Allow full access to project_monitoring_tasks"
   using (true)
   with check (true);
 
--- 2) Bugs Monitoring table
+-- 2) Adjustment & Bug Monitoring table
 create table if not exists public.project_bugs (
   id text primary key,
   title text not null,
+  category text not null default 'Bug',
   milestone_id text not null default 'ms-3',
   module text not null default 'Dashboard',
   severity text not null default 'Medium',
@@ -42,6 +43,8 @@ create table if not exists public.project_bugs (
   created_at text not null,
   updated_at text not null
 );
+
+alter table public.project_bugs add column if not exists category text not null default 'Bug';
 
 alter table public.project_bugs enable row level security;
 drop policy if exists "Allow full access to project_bugs" on public.project_bugs;

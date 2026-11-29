@@ -6,6 +6,7 @@ import { INITIAL_MILESTONES } from '@/lib/project-monitoring-data'
 import {
   INITIAL_BUGS,
   ProjectBug,
+  IssueCategory,
   BugStatus,
   BugSeverity,
   loadBugsFromDb,
@@ -26,9 +27,21 @@ import {
   RefreshCw,
 } from 'lucide-react'
 
-const STORAGE_KEY = 'smarttrack_bugs_v1'
+const STORAGE_KEY = 'smarttrack_bugs_v2'
+const CATEGORY_OPTIONS: IssueCategory[] = ['Bug', 'Adjustment', 'Enhancement']
 const STATUS_OPTIONS: BugStatus[] = ['Open', 'In Progress', 'Fixed', 'Verified', 'Closed']
 const SEVERITY_OPTIONS: BugSeverity[] = ['Critical', 'High', 'Medium', 'Low']
+
+function getCategoryStyle(category: IssueCategory): { bg: string; color: string; border: string } {
+  switch (category) {
+    case 'Bug':
+      return { bg: '#ffebee', color: '#c62828', border: '#ef9a9a' }
+    case 'Adjustment':
+      return { bg: '#fff3e0', color: '#e65100', border: '#ffcc80' }
+    case 'Enhancement':
+      return { bg: '#e0f2fe', color: '#0369a1', border: '#7dd3fc' }
+  }
+}
 
 function getBugStatusStyle(status: BugStatus): { bg: string; color: string; border: string } {
   switch (status) {
@@ -69,6 +82,7 @@ export default function BugMonitoringPage() {
 
   // Filters
   const [searchQuery, setSearchQuery] = useState('')
+  const [categoryFilter, setCategoryFilter] = useState<'ALL' | IssueCategory>('ALL')
   const [milestoneFilter, setMilestoneFilter] = useState('ALL')
   const [statusFilter, setStatusFilter] = useState('ALL')
   const [severityFilter, setSeverityFilter] = useState('ALL')
@@ -81,6 +95,7 @@ export default function BugMonitoringPage() {
 
   const [formState, setFormState] = useState<Omit<ProjectBug, 'id' | 'createdAt' | 'updatedAt'>>({
     title: '',
+    category: 'Bug',
     milestoneId: 'ms-3',
     module: 'Dashboard',
     severity: 'Medium',
@@ -133,6 +148,9 @@ export default function BugMonitoringPage() {
   const stats = useMemo(() => {
     return {
       total: bugs.length,
+      bugCount: bugs.filter((b) => b.category === 'Bug').length,
+      adjCount: bugs.filter((b) => b.category === 'Adjustment').length,
+      enhCount: bugs.filter((b) => b.category === 'Enhancement').length,
       open: bugs.filter((b) => b.status === 'Open').length,
       inProgress: bugs.filter((b) => b.status === 'In Progress').length,
       fixedOrVerified: bugs.filter((b) => b.status === 'Fixed' || b.status === 'Verified' || b.status === 'Closed').length,
@@ -142,6 +160,7 @@ export default function BugMonitoringPage() {
   const filteredBugs = useMemo(() => {
     const q = searchQuery.trim().toLowerCase()
     return bugs.filter((b) => {
+      if (categoryFilter !== 'ALL' && b.category !== categoryFilter) return false
       if (milestoneFilter !== 'ALL' && b.milestoneId !== milestoneFilter) return false
       if (statusFilter !== 'ALL' && b.status !== statusFilter) return false
       if (severityFilter !== 'ALL' && b.severity !== severityFilter) return false
@@ -149,6 +168,7 @@ export default function BugMonitoringPage() {
         const match =
           b.id.toLowerCase().includes(q) ||
           b.title.toLowerCase().includes(q) ||
+          b.category.toLowerCase().includes(q) ||
           b.reporter.toLowerCase().includes(q) ||
           b.pic.toLowerCase().includes(q) ||
           b.module.toLowerCase().includes(q) ||
@@ -157,7 +177,7 @@ export default function BugMonitoringPage() {
       }
       return true
     })
-  }, [bugs, searchQuery, milestoneFilter, statusFilter, severityFilter])
+  }, [bugs, searchQuery, categoryFilter, milestoneFilter, statusFilter, severityFilter])
 
   const handleQuickStatusChange = async (bugId: string, newStatus: BugStatus) => {
     const today = new Date().toISOString().slice(0, 10)
@@ -181,6 +201,7 @@ export default function BugMonitoringPage() {
     setEditingBug(null)
     setFormState({
       title: '',
+      category: categoryFilter !== 'ALL' ? categoryFilter : 'Bug',
       milestoneId: 'ms-3',
       module: 'Dashboard',
       severity: 'Medium',
@@ -197,6 +218,7 @@ export default function BugMonitoringPage() {
     setEditingBug(bug)
     setFormState({
       title: bug.title,
+      category: bug.category || 'Bug',
       milestoneId: bug.milestoneId,
       module: bug.module,
       severity: bug.severity,
@@ -252,7 +274,13 @@ export default function BugMonitoringPage() {
       }
       setBugs((prev) => prev.map((b) => (b.id === editingBug.id ? saved : b)))
     } else {
-      const newId = `BUG-${String(bugs.length + 1).padStart(3, '0')}-${Date.now().toString().slice(-3)}`
+      const prefix =
+        formState.category === 'Adjustment'
+          ? 'ADJ'
+          : formState.category === 'Enhancement'
+          ? 'ENH'
+          : 'BUG'
+      const newId = `${prefix}-${String(bugs.length + 1).padStart(3, '0')}-${Date.now().toString().slice(-3)}`
       saved = {
         id: newId,
         ...formState,
@@ -323,15 +351,15 @@ export default function BugMonitoringPage() {
         }}
       >
         <Plus size={14} />
-        Tambah Bug
+        Tambah Item
       </button>
     </div>
   )
 
   return (
     <PageShell
-      title="Bug Monitoring"
-      subtitle="Pelacakan temuan bug, screenshot bukti, reporter, dan status perbaikan"
+      title="Adjustment & Bug Monitoring"
+      subtitle="Pelacakan temuan bug, adjustment, enhancement, screenshot bukti, reporter, dan status"
       icon={<Bug size={18} />}
       iconVariant="orange"
       topbarExtra={topbarExtra}
@@ -381,8 +409,11 @@ export default function BugMonitoringPage() {
       {/* KPI Strip */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: '12px' }}>
         <div className="container-panel-line" style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 'var(--radius)', padding: '12px 16px', boxShadow: 'var(--shadow)' }}>
-          <div style={{ fontSize: '11px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>Total Bug</div>
+          <div style={{ fontSize: '11px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>Total Item</div>
           <div style={{ fontSize: '24px', fontWeight: 800, color: 'var(--text)', marginTop: '4px' }}>{stats.total}</div>
+          <div style={{ fontSize: '10px', color: 'var(--text-muted)', fontWeight: 600, marginTop: '2px' }}>
+            {stats.bugCount} Bug · {stats.adjCount} Adjustment · {stats.enhCount} Enhancement
+          </div>
         </div>
         <div className="container-panel-line" style={{ background: stats.open > 0 ? '#fff5f5' : 'var(--surface)', border: `1px solid ${stats.open > 0 ? '#fecaca' : 'var(--border)'}`, borderRadius: 'var(--radius)', padding: '12px 16px', boxShadow: 'var(--shadow)' }}>
           <div style={{ fontSize: '11px', fontWeight: 700, color: '#b71c1c', textTransform: 'uppercase' }}>Open</div>
@@ -398,7 +429,7 @@ export default function BugMonitoringPage() {
         </div>
       </div>
 
-      {/* Filter & Bug Table */}
+      {/* Filter & Table */}
       <div
         className="container-panel-line"
         style={{
@@ -412,6 +443,43 @@ export default function BugMonitoringPage() {
           gap: '12px',
         }}
       >
+        {/* Classification Quick Tabs */}
+        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '10px' }}>
+          <div style={{ display: 'inline-flex', background: '#f1f5f9', padding: '3px', borderRadius: '8px', border: '1px solid var(--border)' }}>
+            {(['ALL', ...CATEGORY_OPTIONS] as const).map((cat) => {
+              const active = categoryFilter === cat
+              const count =
+                cat === 'ALL'
+                  ? stats.total
+                  : cat === 'Bug'
+                  ? stats.bugCount
+                  : cat === 'Adjustment'
+                  ? stats.adjCount
+                  : stats.enhCount
+              return (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => setCategoryFilter(cat)}
+                  style={{
+                    padding: '5px 11px',
+                    borderRadius: '6px',
+                    border: 'none',
+                    background: active ? '#ffffff' : 'transparent',
+                    color: active ? 'var(--primary)' : 'var(--text-muted)',
+                    fontSize: '11px',
+                    fontWeight: 800,
+                    cursor: 'pointer',
+                    boxShadow: active ? '0 1px 3px rgba(0,0,0,0.08)' : 'none',
+                  }}
+                >
+                  {cat === 'ALL' ? 'Semua Klasifikasi' : cat} ({count})
+                </button>
+              )
+            })}
+          </div>
+        </div>
+
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' }}>
           <div style={{ position: 'relative', minWidth: '240px', flex: '1 1 240px', maxWidth: '340px' }}>
             <Search size={14} style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} />
@@ -419,7 +487,7 @@ export default function BugMonitoringPage() {
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Cari nama bug, reporter, PIC, atau modul..."
+              placeholder="Cari judul, klasifikasi, reporter, PIC, atau modul..."
               style={{
                 width: '100%',
                 padding: '6px 10px 6px 30px',
@@ -448,7 +516,7 @@ export default function BugMonitoringPage() {
           </select>
 
           <select className="filter-select" value={severityFilter} onChange={(e) => setSeverityFilter(e.target.value)}>
-            <option value="ALL">Semua Severity</option>
+            <option value="ALL">Semua Prioritas</option>
             {SEVERITY_OPTIONS.map((sv) => (
               <option key={sv} value={sv}>{sv}</option>
             ))}
@@ -460,11 +528,12 @@ export default function BugMonitoringPage() {
             <thead>
               <tr style={{ background: '#f8fafc', borderBottom: '2px solid var(--border)', textAlign: 'left', color: 'var(--text-muted)', fontSize: '11px' }}>
                 <th style={{ padding: '9px 10px', fontWeight: 800 }}>ID</th>
-                <th style={{ padding: '9px 10px', fontWeight: 800 }}>Nama Bug & Catatan</th>
+                <th style={{ padding: '9px 10px', fontWeight: 800 }}>Klasifikasi</th>
+                <th style={{ padding: '9px 10px', fontWeight: 800 }}>Nama Item & Catatan</th>
                 <th style={{ padding: '9px 10px', fontWeight: 800 }}>Foto</th>
                 <th style={{ padding: '9px 10px', fontWeight: 800 }}>Reporter</th>
                 <th style={{ padding: '9px 10px', fontWeight: 800 }}>PIC</th>
-                <th style={{ padding: '9px 10px', fontWeight: 800 }}>Severity</th>
+                <th style={{ padding: '9px 10px', fontWeight: 800 }}>Prioritas</th>
                 <th style={{ padding: '9px 10px', fontWeight: 800 }}>Status</th>
                 <th style={{ padding: '9px 10px', fontWeight: 800, textAlign: 'right' }}>Aksi</th>
               </tr>
@@ -472,12 +541,13 @@ export default function BugMonitoringPage() {
             <tbody>
               {filteredBugs.length === 0 ? (
                 <tr>
-                  <td colSpan={8} style={{ padding: '28px', textAlign: 'center', color: 'var(--text-muted)', fontWeight: 600 }}>
-                    Belum ada bug yang sesuai filter.
+                  <td colSpan={9} style={{ padding: '28px', textAlign: 'center', color: 'var(--text-muted)', fontWeight: 600 }}>
+                    Belum ada item yang sesuai filter.
                   </td>
                 </tr>
               ) : (
                 filteredBugs.map((bug) => {
+                  const catStyle = getCategoryStyle(bug.category || 'Bug')
                   const stStyle = getBugStatusStyle(bug.status)
                   const svStyle = getSeverityStyle(bug.severity)
                   const ms = INITIAL_MILESTONES.find((m) => m.id === bug.milestoneId)
@@ -488,7 +558,23 @@ export default function BugMonitoringPage() {
                         <div style={{ fontSize: '10px', fontWeight: 700, color: 'var(--primary)' }}>{ms?.code || bug.milestoneId}</div>
                       </td>
 
-                      <td style={{ padding: '10px', verticalAlign: 'top', maxWidth: '340px' }}>
+                      <td style={{ padding: '10px', verticalAlign: 'top', whiteSpace: 'nowrap' }}>
+                        <span
+                          style={{
+                            fontSize: '10px',
+                            fontWeight: 800,
+                            padding: '3px 8px',
+                            borderRadius: '10px',
+                            background: catStyle.bg,
+                            color: catStyle.color,
+                            border: `1px solid ${catStyle.border}`,
+                          }}
+                        >
+                          {bug.category || 'Bug'}
+                        </span>
+                      </td>
+
+                      <td style={{ padding: '10px', verticalAlign: 'top', maxWidth: '320px' }}>
                         <div style={{ fontWeight: 700, color: 'var(--text)', marginBottom: '2px' }}>{bug.title}</div>
                         <div style={{ fontSize: '11px', color: 'var(--text-muted)', lineHeight: 1.35 }}>
                           <span style={{ fontWeight: 700, color: '#475569' }}>[{bug.module}]</span> {bug.notes}
@@ -597,7 +683,7 @@ export default function BugMonitoringPage() {
         </div>
       </div>
 
-      {/* Add / Edit Bug Modal */}
+      {/* Add / Edit Modal */}
       {modalOpen && (
         <div
           onPaste={handlePastePhoto}
@@ -625,7 +711,7 @@ export default function BugMonitoringPage() {
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '14px 18px', borderBottom: '1px solid var(--border)', background: '#f8fafc' }}>
               <div style={{ fontSize: '14px', fontWeight: 800, color: 'var(--text)' }}>
-                {editingBug ? `Edit Bug (${editingBug.id})` : 'Laporkan Bug Baru'}
+                {editingBug ? `Edit Item (${editingBug.id})` : 'Tambah Adjustment / Bug / Enhancement'}
               </div>
               <button type="button" onClick={() => setModalOpen(false)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)' }}>
                 <X size={18} />
@@ -633,18 +719,35 @@ export default function BugMonitoringPage() {
             </div>
 
             <form onSubmit={handleSaveModal} style={{ padding: '16px 18px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
-              <div>
-                <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '4px' }}>
-                  Nama Bug *
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={formState.title}
-                  onChange={(e) => setFormState({ ...formState, title: e.target.value })}
-                  placeholder="Contoh: Filter tanggal tidak update chart"
-                  style={{ width: '100%', padding: '8px 10px', borderRadius: '8px', border: '1px solid var(--border)', fontSize: '12px' }}
-                />
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 2fr', gap: '10px' }}>
+                <div>
+                  <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '4px' }}>
+                    Klasifikasi *
+                  </label>
+                  <select
+                    value={formState.category}
+                    onChange={(e) => setFormState({ ...formState, category: e.target.value as IssueCategory })}
+                    style={{ width: '100%', padding: '8px 10px', borderRadius: '8px', border: '1px solid var(--border)', fontSize: '12px', fontWeight: 700 }}
+                  >
+                    {CATEGORY_OPTIONS.map((cat) => (
+                      <option key={cat} value={cat}>{cat}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '4px' }}>
+                    Judul / Nama Item *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={formState.title}
+                    onChange={(e) => setFormState({ ...formState, title: e.target.value })}
+                    placeholder="Contoh: Sesuaikan layout kartu KPI"
+                    style={{ width: '100%', padding: '8px 10px', borderRadius: '8px', border: '1px solid var(--border)', fontSize: '12px' }}
+                  />
+                </div>
               </div>
 
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
@@ -707,7 +810,7 @@ export default function BugMonitoringPage() {
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
                 <div>
                   <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '4px' }}>
-                    Severity
+                    Prioritas / Severity
                   </label>
                   <select
                     value={formState.severity}
@@ -738,7 +841,7 @@ export default function BugMonitoringPage() {
               {/* Photo Upload / Paste */}
               <div>
                 <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '4px' }}>
-                  Foto / Screenshot Bug (Upload file atau Paste Ctrl+V)
+                  Foto / Screenshot Bukti (Upload file atau Paste Ctrl+V)
                 </label>
                 <div
                   style={{
@@ -781,7 +884,7 @@ export default function BugMonitoringPage() {
                     <div style={{ position: 'relative', display: 'inline-block' }}>
                       <img
                         src={formState.photoData}
-                        alt="Preview bug"
+                        alt="Preview"
                         style={{ maxHeight: '140px', borderRadius: '6px', border: '1px solid var(--border)' }}
                       />
                       <button
@@ -812,13 +915,13 @@ export default function BugMonitoringPage() {
 
               <div>
                 <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '4px' }}>
-                  Catatan / Langkah Reproduksi
+                  Catatan / Detail
                 </label>
                 <textarea
                   rows={3}
                   value={formState.notes}
                   onChange={(e) => setFormState({ ...formState, notes: e.target.value })}
-                  placeholder="Jelaskan kondisi bug atau langkah untuk mereproduksi..."
+                  placeholder="Jelaskan detail bug, adjustment yang diminta, atau enhancement..."
                   style={{ width: '100%', padding: '8px 10px', borderRadius: '8px', border: '1px solid var(--border)', fontSize: '12px', resize: 'vertical' }}
                 />
               </div>
@@ -861,7 +964,7 @@ export default function BugMonitoringPage() {
                     type="submit"
                     style={{ padding: '7px 16px', borderRadius: '8px', border: 'none', background: '#e53935', color: '#ffffff', fontSize: '12px', fontWeight: 700, cursor: 'pointer' }}
                   >
-                    Simpan Bug
+                    Simpan
                   </button>
                 </div>
               </div>
