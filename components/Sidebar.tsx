@@ -1,10 +1,11 @@
 'use client'
 import Link from 'next/link'
-import { usePathname } from 'next/navigation'
+import { usePathname, useRouter } from 'next/navigation'
 import { useState, useEffect, useRef } from 'react'
 
 export default function Sidebar() {
   const pathname = usePathname()
+  const router = useRouter()
   const [toggledSection, setToggledSection] = useState<string | null>(null)
   const [prevPathname, setPrevPathname] = useState(pathname)
   const [isCollapsed, setIsCollapsed] = useState<boolean>(false)
@@ -42,7 +43,9 @@ export default function Sidebar() {
     ? 'Dashboard'
     : ((pathname.startsWith('/review-patrol') || pathname.startsWith('/hasil-laporan-patroli'))
     ? 'Laporan'
-    : (pathname.startsWith('/super-admin') ? 'Super Admin' : 'Dashboard'))
+    : (pathname.startsWith('/super-admin')
+    ? 'Super Admin'
+    : ((pathname.startsWith('/project-monitoring') || pathname.startsWith('/bug-monitoring')) ? 'Project Management' : 'Dashboard')))
 
   const openSection = toggledSection !== null
     ? (toggledSection === 'none' ? null : toggledSection)
@@ -68,6 +71,22 @@ export default function Sidebar() {
     setTimeout(() => {
       window.dispatchEvent(new Event('resize'))
     }, 260)
+  }
+
+  const handleLogout = async () => {
+    try {
+      await fetch('/api/auth/logout', { method: 'POST' })
+    } catch {}
+    router.push('/login')
+    router.refresh()
+  }
+
+  if (pathname === '/login') {
+    return null
+  }
+
+  if (pathname === '/login') {
+    return null
   }
 
   return (
@@ -303,7 +322,85 @@ export default function Sidebar() {
           )}
         </div>
 
+        {/* PROJECT MANAGEMENT GROUP */}
+        <div
+          className={`nav-group ${openSection === 'Project Management' && !isCollapsed ? 'open' : ''}`}
+          onMouseEnter={() => { if (isCollapsed) setActiveFlyout('Project Management') }}
+          onMouseLeave={() => { if (isCollapsed) setActiveFlyout(null) }}
+        >
+          <button
+            className="nav-toggle"
+            type="button"
+            onClick={() => toggleSection('Project Management')}
+            title={isCollapsed ? 'Project Management' : undefined}
+            aria-expanded={openSection === 'Project Management'}
+          >
+            <span className="nav-icon-wrap blue">
+              <svg width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2.2" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M15 4v10"/></svg>
+            </span>
+            <span className="nav-text">Project Management</span>
+            <svg className="chevron" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M6 9l6 6 6-6"/></svg>
+          </button>
+
+          {!isCollapsed && (
+            <div className="nav-sub">
+              <Link href="/project-monitoring" className={`nav-link ${pathname.startsWith('/project-monitoring') ? 'active' : ''}`}>
+                <span className="sub-icon-wrap" style={{ color: '#1565d8' }}><svg width="13" height="13" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2h11"/></svg></span>
+                Monitoring Proyek IT
+              </Link>
+              <Link href="/bug-monitoring" className={`nav-link ${pathname.startsWith('/bug-monitoring') ? 'active' : ''}`}>
+                <span className="sub-icon-wrap" style={{ color: '#e53935' }}><svg width="13" height="13" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path d="M8 2l1.88 1.88M14.12 3.88L16 2M9 7.13v-1a3 3 0 116 0v1"/><path d="M12 20c-3.3 0-6-2.7-6-6v-3a4 4 0 014-4h4a4 4 0 014 4v3c0 3.3-2.7 6-6 6z"/><path d="M12 20v-9M6.53 9C4.6 8.8 3 7.1 3 5M6 13H2M3 21c0-2.1 1.7-3.9 3.8-4M20.97 5c0 2.1-1.6 3.8-3.5 4M22 13h-4M17.2 17c2.1.1 3.8 1.9 3.8 4"/></svg></span>
+                Bug Monitoring
+              </Link>
+            </div>
+          )}
+
+          {isCollapsed && activeFlyout === 'Project Management' && (
+            <div className="sidebar-flyout" style={{ top: '230px' }}>
+              <div className="sidebar-flyout-title">Project Management</div>
+              <Link href="/project-monitoring" onClick={() => setActiveFlyout(null)} className={`nav-link ${pathname.startsWith('/project-monitoring') ? 'active' : ''}`}>
+                <span className="sub-icon-wrap" style={{ color: '#1565d8' }}><svg width="13" height="13" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2h11"/></svg></span>
+                Monitoring Proyek IT
+              </Link>
+              <Link href="/bug-monitoring" onClick={() => setActiveFlyout(null)} className={`nav-link ${pathname.startsWith('/bug-monitoring') ? 'active' : ''}`}>
+                <span className="sub-icon-wrap" style={{ color: '#e53935' }}><svg width="13" height="13" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path d="M8 2l1.88 1.88M14.12 3.88L16 2M9 7.13v-1a3 3 0 116 0v1"/><path d="M12 20c-3.3 0-6-2.7-6-6v-3a4 4 0 014-4h4a4 4 0 014 4v3c0 3.3-2.7 6-6 6z"/><path d="M12 20v-9M6.53 9C4.6 8.8 3 7.1 3 5M6 13H2M3 21c0-2.1 1.7-3.9 3.8-4M20.97 5c0 2.1-1.6 3.8-3.5 4M22 13h-4M17.2 17c2.1.1 3.8 1.9 3.8 4"/></svg></span>
+                Bug Monitoring
+              </Link>
+            </div>
+          )}
+        </div>
+
       </nav>
+
+      <div style={{ marginTop: 'auto', padding: '10px 12px', borderTop: '1px solid var(--border)' }}>
+        <button
+          type="button"
+          onClick={handleLogout}
+          title="Keluar dari sesi SmartTrack"
+          style={{
+            width: '100%',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: isCollapsed ? 'center' : 'flex-start',
+            gap: '8px',
+            padding: '7px 10px',
+            borderRadius: '8px',
+            border: '1px solid #fecaca',
+            background: '#fff5f5',
+            color: '#b71c1c',
+            fontSize: '12px',
+            fontWeight: 700,
+            cursor: 'pointer',
+          }}
+        >
+          <svg width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2.2" viewBox="0 0 24 24">
+            <path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4" />
+            <polyline points="16 17 21 12 16 7" />
+            <line x1="21" y1="12" x2="9" y2="12" />
+          </svg>
+          {!isCollapsed && <span>Keluar</span>}
+        </button>
+      </div>
     </aside>
   )
 }

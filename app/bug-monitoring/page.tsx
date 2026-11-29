@@ -1,0 +1,901 @@
+'use client'
+
+import React, { useState, useMemo, useEffect, useCallback } from 'react'
+import PageShell from '@/components/PageShell'
+import { INITIAL_MILESTONES } from '@/lib/project-monitoring-data'
+import {
+  INITIAL_BUGS,
+  ProjectBug,
+  BugStatus,
+  BugSeverity,
+  loadBugsFromDb,
+  upsertBugToDb,
+  deleteBugFromDb,
+  compressImageToDataUrl,
+} from '@/lib/bug-monitoring-db'
+import {
+  Bug,
+  Plus,
+  Search,
+  Database,
+  Pencil,
+  Trash2,
+  X,
+  Upload,
+  Image as ImageIcon,
+  RefreshCw,
+} from 'lucide-react'
+
+const STORAGE_KEY = 'smarttrack_bugs_v1'
+const STATUS_OPTIONS: BugStatus[] = ['Open', 'In Progress', 'Fixed', 'Verified', 'Closed']
+const SEVERITY_OPTIONS: BugSeverity[] = ['Critical', 'High', 'Medium', 'Low']
+
+function getBugStatusStyle(status: BugStatus): { bg: string; color: string; border: string } {
+  switch (status) {
+    case 'Open':
+      return { bg: '#ffebee', color: '#b71c1c', border: '#ef9a9a' }
+    case 'In Progress':
+      return { bg: '#e3effd', color: '#0d47a1', border: '#90caf9' }
+    case 'Fixed':
+      return { bg: '#fff3e0', color: '#e65100', border: '#ffcc80' }
+    case 'Verified':
+      return { bg: '#e8f5e9', color: '#1b5e20', border: '#a5d6a7' }
+    case 'Closed':
+    default:
+      return { bg: '#f1f5f9', color: '#475569', border: '#cbd5e1' }
+  }
+}
+
+function getSeverityStyle(sev: BugSeverity): { bg: string; color: string; border: string } {
+  switch (sev) {
+    case 'Critical':
+      return { bg: '#b71c1c', color: '#ffffff', border: '#991b1b' }
+    case 'High':
+      return { bg: '#ffebee', color: '#c62828', border: '#ef9a9a' }
+    case 'Medium':
+      return { bg: '#fff8e1', color: '#f57f17', border: '#ffe082' }
+    case 'Low':
+    default:
+      return { bg: '#f1f5f9', color: '#475569', border: '#cbd5e1' }
+  }
+}
+
+export default function BugMonitoringPage() {
+  const [bugs, setBugs] = useState<ProjectBug[]>(INITIAL_BUGS)
+  const [hydrated, setHydrated] = useState(false)
+  const [dbSource, setDbSource] = useState<'loading' | 'supabase' | 'local'>('loading')
+  const [needsTableSetup, setNeedsTableSetup] = useState(false)
+  const [syncState, setSyncState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
+
+  // Filters
+  const [searchQuery, setSearchQuery] = useState('')
+  const [milestoneFilter, setMilestoneFilter] = useState('ALL')
+  const [statusFilter, setStatusFilter] = useState('ALL')
+  const [severityFilter, setSeverityFilter] = useState('ALL')
+
+  // Modal & Lightbox
+  const [modalOpen, setModalOpen] = useState(false)
+  const [editingBug, setEditingBug] = useState<ProjectBug | null>(null)
+  const [lightboxPhoto, setLightboxPhoto] = useState<{ title: string; src: string } | null>(null)
+  const [uploadingPhoto, setUploadingPhoto] = useState(false)
+
+  const [formState, setFormState] = useState<Omit<ProjectBug, 'id' | 'createdAt' | 'updatedAt'>>({
+    title: '',
+    milestoneId: 'ms-3',
+    module: 'Dashboard',
+    severity: 'Medium',
+    status: 'Open',
+    reporter: '',
+    pic: '',
+    photoData: undefined,
+    notes: '',
+  })
+
+  const fetchBugs = useCallback(async () => {
+    setDbSource('loading')
+    const res = await loadBugsFromDb()
+    if (res.source === 'supabase') {
+      setBugs(res.bugs)
+      setDbSource('supabase')
+      setNeedsTableSetup(false)
+    } else {
+      try {
+        const saved = localStorage.getItem(STORAGE_KEY)
+        if (saved) {
+          const parsed = JSON.parse(saved)
+          if (Array.isArray(parsed)) setBugs(parsed)
+          else setBugs(res.bugs)
+        } else {
+          setBugs(res.bugs)
+        }
+      } catch {
+        setBugs(res.bugs)
+      }
+      setDbSource('local')
+      setNeedsTableSetup(res.needsTableSetup)
+    }
+    setHydrated(true)
+  }, [])
+
+  useEffect(() => {
+    fetchBugs()
+  }, [fetchBugs])
+
+  useEffect(() => {
+    if (!hydrated) return
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(bugs))
+    } catch {
+      // ignore
+    }
+  }, [bugs, hydrated])
+
+  const stats = useMemo(() => {
+    return {
+      total: bugs.length,
+      open: bugs.filter((b) => b.status === 'Open').length,
+      inProgress: bugs.filter((b) => b.status === 'In Progress').length,
+      fixedOrVerified: bugs.filter((b) => b.status === 'Fixed' || b.status === 'Verified' || b.status === 'Closed').length,
+    }
+  }, [bugs])
+
+  const filteredBugs = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase()
+    return bugs.filter((b) => {
+      if (milestoneFilter !== 'ALL' && b.milestoneId !== milestoneFilter) return false
+      if (statusFilter !== 'ALL' && b.status !== statusFilter) return false
+      if (severityFilter !== 'ALL' && b.severity !== severityFilter) return false
+      if (q) {
+        const match =
+          b.id.toLowerCase().includes(q) ||
+          b.title.toLowerCase().includes(q) ||
+          b.reporter.toLowerCase().includes(q) ||
+          b.pic.toLowerCase().includes(q) ||
+          b.module.toLowerCase().includes(q) ||
+          b.notes.toLowerCase().includes(q)
+        if (!match) return false
+      }
+      return true
+    })
+  }, [bugs, searchQuery, milestoneFilter, statusFilter, severityFilter])
+
+  const handleQuickStatusChange = async (bugId: string, newStatus: BugStatus) => {
+    const today = new Date().toISOString().slice(0, 10)
+    let updated: ProjectBug | null = null
+    setBugs((prev) =>
+      prev.map((b) => {
+        if (b.id !== bugId) return b
+        updated = { ...b, status: newStatus, updatedAt: today }
+        return updated
+      })
+    )
+    if (updated) {
+      setSyncState('saving')
+      const res = await upsertBugToDb(updated)
+      setSyncState(res.ok ? 'saved' : 'error')
+      if (res.ok) setDbSource('supabase')
+    }
+  }
+
+  const openAddModal = () => {
+    setEditingBug(null)
+    setFormState({
+      title: '',
+      milestoneId: 'ms-3',
+      module: 'Dashboard',
+      severity: 'Medium',
+      status: 'Open',
+      reporter: '',
+      pic: '',
+      photoData: undefined,
+      notes: '',
+    })
+    setModalOpen(true)
+  }
+
+  const openEditModal = (bug: ProjectBug) => {
+    setEditingBug(bug)
+    setFormState({
+      title: bug.title,
+      milestoneId: bug.milestoneId,
+      module: bug.module,
+      severity: bug.severity,
+      status: bug.status,
+      reporter: bug.reporter,
+      pic: bug.pic,
+      photoData: bug.photoData,
+      notes: bug.notes,
+    })
+    setModalOpen(true)
+  }
+
+  const handlePhotoSelect = async (file: File | null | undefined) => {
+    if (!file) return
+    setUploadingPhoto(true)
+    try {
+      const dataUrl = await compressImageToDataUrl(file)
+      setFormState((prev) => ({ ...prev, photoData: dataUrl }))
+    } catch {
+      // ignore invalid image
+    } finally {
+      setUploadingPhoto(false)
+    }
+  }
+
+  const handlePastePhoto = async (e: React.ClipboardEvent) => {
+    const items = e.clipboardData?.items
+    if (!items) return
+    for (let i = 0; i < items.length; i++) {
+      if (items[i].type.startsWith('image/')) {
+        const file = items[i].getAsFile()
+        if (file) {
+          await handlePhotoSelect(file)
+          break
+        }
+      }
+    }
+  }
+
+  const handleSaveModal = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!formState.title.trim()) return
+    const today = new Date().toISOString().slice(0, 10)
+
+    let saved: ProjectBug
+    if (editingBug) {
+      saved = {
+        ...editingBug,
+        ...formState,
+        reporter: formState.reporter.trim() || 'User',
+        pic: formState.pic.trim() || 'Tim IT',
+        updatedAt: today,
+      }
+      setBugs((prev) => prev.map((b) => (b.id === editingBug.id ? saved : b)))
+    } else {
+      const newId = `BUG-${String(bugs.length + 1).padStart(3, '0')}-${Date.now().toString().slice(-3)}`
+      saved = {
+        id: newId,
+        ...formState,
+        reporter: formState.reporter.trim() || 'User',
+        pic: formState.pic.trim() || 'Tim IT',
+        createdAt: today,
+        updatedAt: today,
+      }
+      setBugs((prev) => [saved, ...prev])
+    }
+
+    setModalOpen(false)
+    setSyncState('saving')
+    const res = await upsertBugToDb(saved)
+    setSyncState(res.ok ? 'saved' : 'error')
+    if (res.ok) setDbSource('supabase')
+  }
+
+  const handleDeleteBug = async (bugId: string) => {
+    setBugs((prev) => prev.filter((b) => b.id !== bugId))
+    setModalOpen(false)
+    setSyncState('saving')
+    const res = await deleteBugFromDb(bugId)
+    setSyncState(res.ok ? 'saved' : 'error')
+  }
+
+  const topbarExtra = (
+    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+      <span
+        style={{
+          display: 'inline-flex',
+          alignItems: 'center',
+          gap: '5px',
+          padding: '5px 10px',
+          borderRadius: '16px',
+          fontSize: '11px',
+          fontWeight: 700,
+          background: dbSource === 'supabase' ? '#e8f5e9' : '#fff3e0',
+          color: dbSource === 'supabase' ? '#1b5e20' : '#e65100',
+          border: `1px solid ${dbSource === 'supabase' ? '#a5d6a7' : '#ffcc80'}`,
+        }}
+      >
+        <Database size={12} />
+        {syncState === 'saving'
+          ? 'Menyimpan...'
+          : dbSource === 'supabase'
+          ? syncState === 'saved'
+            ? 'Tersimpan di DB'
+            : 'Database Terhubung'
+          : 'Mode Lokal'}
+      </span>
+      <button
+        type="button"
+        onClick={openAddModal}
+        style={{
+          display: 'inline-flex',
+          alignItems: 'center',
+          gap: '6px',
+          padding: '6px 13px',
+          borderRadius: '8px',
+          border: 'none',
+          background: '#e53935',
+          color: '#ffffff',
+          fontSize: '12px',
+          fontWeight: 700,
+          cursor: 'pointer',
+          boxShadow: '0 2px 6px rgba(229, 57, 53, 0.25)',
+        }}
+      >
+        <Plus size={14} />
+        Tambah Bug
+      </button>
+    </div>
+  )
+
+  return (
+    <PageShell
+      title="Bug Monitoring"
+      subtitle="Pelacakan temuan bug, screenshot bukti, reporter, dan status perbaikan"
+      icon={<Bug size={18} />}
+      iconVariant="orange"
+      topbarExtra={topbarExtra}
+    >
+      {needsTableSetup && (
+        <div
+          style={{
+            background: '#fffbeb',
+            border: '1px solid #fcd34d',
+            borderRadius: 'var(--radius)',
+            padding: '10px 14px',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '10px',
+            fontSize: '12px',
+            color: '#92400e',
+          }}
+        >
+          <span>
+            <strong>Tabel <code>project_bugs</code> belum dibuat di Supabase.</strong> Jalankan{' '}
+            <code>supabase/project_monitoring_tasks.sql</code> di Supabase SQL Editor.
+          </span>
+          <button
+            type="button"
+            onClick={fetchBugs}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '5px',
+              padding: '5px 10px',
+              borderRadius: '7px',
+              border: 'none',
+              background: '#d97706',
+              color: '#ffffff',
+              fontSize: '11px',
+              fontWeight: 700,
+              cursor: 'pointer',
+            }}
+          >
+            <RefreshCw size={12} />
+            Sambungkan Ulang
+          </button>
+        </div>
+      )}
+
+      {/* KPI Strip */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: '12px' }}>
+        <div className="container-panel-line" style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 'var(--radius)', padding: '12px 16px', boxShadow: 'var(--shadow)' }}>
+          <div style={{ fontSize: '11px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>Total Bug</div>
+          <div style={{ fontSize: '24px', fontWeight: 800, color: 'var(--text)', marginTop: '4px' }}>{stats.total}</div>
+        </div>
+        <div className="container-panel-line" style={{ background: stats.open > 0 ? '#fff5f5' : 'var(--surface)', border: `1px solid ${stats.open > 0 ? '#fecaca' : 'var(--border)'}`, borderRadius: 'var(--radius)', padding: '12px 16px', boxShadow: 'var(--shadow)' }}>
+          <div style={{ fontSize: '11px', fontWeight: 700, color: '#b71c1c', textTransform: 'uppercase' }}>Open</div>
+          <div style={{ fontSize: '24px', fontWeight: 800, color: '#b71c1c', marginTop: '4px' }}>{stats.open}</div>
+        </div>
+        <div className="container-panel-line" style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 'var(--radius)', padding: '12px 16px', boxShadow: 'var(--shadow)' }}>
+          <div style={{ fontSize: '11px', fontWeight: 700, color: '#0d47a1', textTransform: 'uppercase' }}>In Progress</div>
+          <div style={{ fontSize: '24px', fontWeight: 800, color: '#1565d8', marginTop: '4px' }}>{stats.inProgress}</div>
+        </div>
+        <div className="container-panel-line" style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 'var(--radius)', padding: '12px 16px', boxShadow: 'var(--shadow)' }}>
+          <div style={{ fontSize: '11px', fontWeight: 700, color: '#1b5e20', textTransform: 'uppercase' }}>Fixed / Verified / Closed</div>
+          <div style={{ fontSize: '24px', fontWeight: 800, color: '#2e7d32', marginTop: '4px' }}>{stats.fixedOrVerified}</div>
+        </div>
+      </div>
+
+      {/* Filter & Bug Table */}
+      <div
+        className="container-panel-line"
+        style={{
+          background: 'var(--surface)',
+          border: '1px solid var(--border)',
+          borderRadius: 'var(--radius)',
+          padding: '14px 16px',
+          boxShadow: 'var(--shadow)',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '12px',
+        }}
+      >
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' }}>
+          <div style={{ position: 'relative', minWidth: '240px', flex: '1 1 240px', maxWidth: '340px' }}>
+            <Search size={14} style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Cari nama bug, reporter, PIC, atau modul..."
+              style={{
+                width: '100%',
+                padding: '6px 10px 6px 30px',
+                borderRadius: '8px',
+                border: '1px solid var(--border)',
+                background: '#f8fafc',
+                fontSize: '12px',
+                color: 'var(--text)',
+                outline: 'none',
+              }}
+            />
+          </div>
+
+          <select className="filter-select" value={milestoneFilter} onChange={(e) => setMilestoneFilter(e.target.value)}>
+            <option value="ALL">Semua Milestone</option>
+            {INITIAL_MILESTONES.map((ms) => (
+              <option key={ms.id} value={ms.id}>{ms.code}</option>
+            ))}
+          </select>
+
+          <select className="filter-select" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
+            <option value="ALL">Semua Status</option>
+            {STATUS_OPTIONS.map((st) => (
+              <option key={st} value={st}>{st}</option>
+            ))}
+          </select>
+
+          <select className="filter-select" value={severityFilter} onChange={(e) => setSeverityFilter(e.target.value)}>
+            <option value="ALL">Semua Severity</option>
+            {SEVERITY_OPTIONS.map((sv) => (
+              <option key={sv} value={sv}>{sv}</option>
+            ))}
+          </select>
+        </div>
+
+        <div style={{ overflowX: 'auto' }}>
+          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12px' }}>
+            <thead>
+              <tr style={{ background: '#f8fafc', borderBottom: '2px solid var(--border)', textAlign: 'left', color: 'var(--text-muted)', fontSize: '11px' }}>
+                <th style={{ padding: '9px 10px', fontWeight: 800 }}>ID</th>
+                <th style={{ padding: '9px 10px', fontWeight: 800 }}>Nama Bug & Catatan</th>
+                <th style={{ padding: '9px 10px', fontWeight: 800 }}>Foto</th>
+                <th style={{ padding: '9px 10px', fontWeight: 800 }}>Reporter</th>
+                <th style={{ padding: '9px 10px', fontWeight: 800 }}>PIC</th>
+                <th style={{ padding: '9px 10px', fontWeight: 800 }}>Severity</th>
+                <th style={{ padding: '9px 10px', fontWeight: 800 }}>Status</th>
+                <th style={{ padding: '9px 10px', fontWeight: 800, textAlign: 'right' }}>Aksi</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filteredBugs.length === 0 ? (
+                <tr>
+                  <td colSpan={8} style={{ padding: '28px', textAlign: 'center', color: 'var(--text-muted)', fontWeight: 600 }}>
+                    Belum ada bug yang sesuai filter.
+                  </td>
+                </tr>
+              ) : (
+                filteredBugs.map((bug) => {
+                  const stStyle = getBugStatusStyle(bug.status)
+                  const svStyle = getSeverityStyle(bug.severity)
+                  const ms = INITIAL_MILESTONES.find((m) => m.id === bug.milestoneId)
+                  return (
+                    <tr key={bug.id} style={{ borderBottom: '1px solid var(--border)' }}>
+                      <td style={{ padding: '10px', verticalAlign: 'top', whiteSpace: 'nowrap' }}>
+                        <div style={{ fontWeight: 800, color: 'var(--text)' }}>{bug.id}</div>
+                        <div style={{ fontSize: '10px', fontWeight: 700, color: 'var(--primary)' }}>{ms?.code || bug.milestoneId}</div>
+                      </td>
+
+                      <td style={{ padding: '10px', verticalAlign: 'top', maxWidth: '340px' }}>
+                        <div style={{ fontWeight: 700, color: 'var(--text)', marginBottom: '2px' }}>{bug.title}</div>
+                        <div style={{ fontSize: '11px', color: 'var(--text-muted)', lineHeight: 1.35 }}>
+                          <span style={{ fontWeight: 700, color: '#475569' }}>[{bug.module}]</span> {bug.notes}
+                        </div>
+                      </td>
+
+                      <td style={{ padding: '10px', verticalAlign: 'top' }}>
+                        {bug.photoData ? (
+                          <button
+                            type="button"
+                            onClick={() => setLightboxPhoto({ title: bug.title, src: bug.photoData! })}
+                            style={{
+                              padding: 0,
+                              border: '1px solid var(--border)',
+                              borderRadius: '6px',
+                              overflow: 'hidden',
+                              cursor: 'pointer',
+                              background: '#f8fafc',
+                              display: 'block',
+                            }}
+                            title="Klik untuk perbesar foto"
+                          >
+                            <img src={bug.photoData} alt={bug.title} style={{ width: '52px', height: '38px', objectFit: 'cover', display: 'block' }} />
+                          </button>
+                        ) : (
+                          <span style={{ fontSize: '11px', color: '#94a3b8', display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
+                            <ImageIcon size={12} /> —
+                          </span>
+                        )}
+                      </td>
+
+                      <td style={{ padding: '10px', verticalAlign: 'top', whiteSpace: 'nowrap', fontWeight: 700, color: 'var(--text)' }}>
+                        {bug.reporter}
+                      </td>
+
+                      <td style={{ padding: '10px', verticalAlign: 'top', whiteSpace: 'nowrap', color: 'var(--text-muted)', fontWeight: 600 }}>
+                        {bug.pic}
+                      </td>
+
+                      <td style={{ padding: '10px', verticalAlign: 'top' }}>
+                        <span
+                          style={{
+                            fontSize: '10px',
+                            fontWeight: 800,
+                            padding: '3px 8px',
+                            borderRadius: '10px',
+                            background: svStyle.bg,
+                            color: svStyle.color,
+                            border: `1px solid ${svStyle.border}`,
+                          }}
+                        >
+                          {bug.severity}
+                        </span>
+                      </td>
+
+                      <td style={{ padding: '10px', verticalAlign: 'top' }}>
+                        <select
+                          value={bug.status}
+                          onChange={(e) => handleQuickStatusChange(bug.id, e.target.value as BugStatus)}
+                          style={{
+                            padding: '4px 8px',
+                            borderRadius: '12px',
+                            border: `1px solid ${stStyle.border}`,
+                            background: stStyle.bg,
+                            color: stStyle.color,
+                            fontSize: '11px',
+                            fontWeight: 800,
+                            cursor: 'pointer',
+                            outline: 'none',
+                          }}
+                        >
+                          {STATUS_OPTIONS.map((st) => (
+                            <option key={st} value={st}>{st}</option>
+                          ))}
+                        </select>
+                      </td>
+
+                      <td style={{ padding: '10px', verticalAlign: 'top', textAlign: 'right', whiteSpace: 'nowrap' }}>
+                        <button
+                          type="button"
+                          onClick={() => openEditModal(bug)}
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '4px',
+                            padding: '4px 8px',
+                            borderRadius: '6px',
+                            border: '1px solid var(--border)',
+                            background: '#f8fafc',
+                            color: 'var(--text)',
+                            fontSize: '11px',
+                            fontWeight: 700,
+                            cursor: 'pointer',
+                          }}
+                        >
+                          <Pencil size={12} />
+                          Edit
+                        </button>
+                      </td>
+                    </tr>
+                  )
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* Add / Edit Bug Modal */}
+      {modalOpen && (
+        <div
+          onPaste={handlePastePhoto}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(15, 23, 42, 0.45)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 1000,
+            padding: '16px',
+          }}
+        >
+          <div
+            style={{
+              background: '#ffffff',
+              borderRadius: '12px',
+              width: '100%',
+              maxWidth: '540px',
+              maxHeight: '90vh',
+              overflowY: 'auto',
+              boxShadow: '0 20px 40px rgba(15, 23, 42, 0.25)',
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '14px 18px', borderBottom: '1px solid var(--border)', background: '#f8fafc' }}>
+              <div style={{ fontSize: '14px', fontWeight: 800, color: 'var(--text)' }}>
+                {editingBug ? `Edit Bug (${editingBug.id})` : 'Laporkan Bug Baru'}
+              </div>
+              <button type="button" onClick={() => setModalOpen(false)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)' }}>
+                <X size={18} />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveModal} style={{ padding: '16px 18px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+              <div>
+                <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '4px' }}>
+                  Nama Bug *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={formState.title}
+                  onChange={(e) => setFormState({ ...formState, title: e.target.value })}
+                  placeholder="Contoh: Filter tanggal tidak update chart"
+                  style={{ width: '100%', padding: '8px 10px', borderRadius: '8px', border: '1px solid var(--border)', fontSize: '12px' }}
+                />
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+                <div>
+                  <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '4px' }}>
+                    Reporter *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={formState.reporter}
+                    onChange={(e) => setFormState({ ...formState, reporter: e.target.value })}
+                    placeholder="Nama pelapor"
+                    style={{ width: '100%', padding: '8px 10px', borderRadius: '8px', border: '1px solid var(--border)', fontSize: '12px' }}
+                  />
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '4px' }}>
+                    PIC / Assignee
+                  </label>
+                  <input
+                    type="text"
+                    value={formState.pic}
+                    onChange={(e) => setFormState({ ...formState, pic: e.target.value })}
+                    placeholder="Developer yang menangani"
+                    style={{ width: '100%', padding: '8px 10px', borderRadius: '8px', border: '1px solid var(--border)', fontSize: '12px' }}
+                  />
+                </div>
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+                <div>
+                  <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '4px' }}>
+                    Milestone
+                  </label>
+                  <select
+                    value={formState.milestoneId}
+                    onChange={(e) => setFormState({ ...formState, milestoneId: e.target.value })}
+                    style={{ width: '100%', padding: '8px 10px', borderRadius: '8px', border: '1px solid var(--border)', fontSize: '12px' }}
+                  >
+                    {INITIAL_MILESTONES.map((ms) => (
+                      <option key={ms.id} value={ms.id}>{ms.code}: {ms.title}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '4px' }}>
+                    Modul
+                  </label>
+                  <input
+                    type="text"
+                    value={formState.module}
+                    onChange={(e) => setFormState({ ...formState, module: e.target.value })}
+                    placeholder="Overview Patroli / Laporan / dll"
+                    style={{ width: '100%', padding: '8px 10px', borderRadius: '8px', border: '1px solid var(--border)', fontSize: '12px' }}
+                  />
+                </div>
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+                <div>
+                  <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '4px' }}>
+                    Severity
+                  </label>
+                  <select
+                    value={formState.severity}
+                    onChange={(e) => setFormState({ ...formState, severity: e.target.value as BugSeverity })}
+                    style={{ width: '100%', padding: '8px 10px', borderRadius: '8px', border: '1px solid var(--border)', fontSize: '12px' }}
+                  >
+                    {SEVERITY_OPTIONS.map((sv) => (
+                      <option key={sv} value={sv}>{sv}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '4px' }}>
+                    Status
+                  </label>
+                  <select
+                    value={formState.status}
+                    onChange={(e) => setFormState({ ...formState, status: e.target.value as BugStatus })}
+                    style={{ width: '100%', padding: '8px 10px', borderRadius: '8px', border: '1px solid var(--border)', fontSize: '12px' }}
+                  >
+                    {STATUS_OPTIONS.map((st) => (
+                      <option key={st} value={st}>{st}</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              {/* Photo Upload / Paste */}
+              <div>
+                <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '4px' }}>
+                  Foto / Screenshot Bug (Upload file atau Paste Ctrl+V)
+                </label>
+                <div
+                  style={{
+                    border: '1.5px dashed #cbd5e1',
+                    borderRadius: '8px',
+                    padding: '10px',
+                    background: '#f8fafc',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '8px',
+                    alignItems: 'flex-start',
+                  }}
+                >
+                  <label
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                      padding: '6px 12px',
+                      borderRadius: '7px',
+                      background: '#ffffff',
+                      border: '1px solid var(--border)',
+                      fontSize: '11px',
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                      color: 'var(--text)',
+                    }}
+                  >
+                    <Upload size={13} />
+                    {uploadingPhoto ? 'Memproses foto...' : 'Pilih Foto / Screenshot'}
+                    <input
+                      type="file"
+                      accept="image/*"
+                      style={{ display: 'none' }}
+                      onChange={(e) => handlePhotoSelect(e.target.files?.[0])}
+                    />
+                  </label>
+
+                  {formState.photoData && (
+                    <div style={{ position: 'relative', display: 'inline-block' }}>
+                      <img
+                        src={formState.photoData}
+                        alt="Preview bug"
+                        style={{ maxHeight: '140px', borderRadius: '6px', border: '1px solid var(--border)' }}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setFormState((prev) => ({ ...prev, photoData: undefined }))}
+                        style={{
+                          position: 'absolute',
+                          top: '4px',
+                          right: '4px',
+                          background: 'rgba(15, 23, 42, 0.75)',
+                          color: '#ffffff',
+                          border: 'none',
+                          borderRadius: '50%',
+                          width: '22px',
+                          height: '22px',
+                          display: 'grid',
+                          placeItems: 'center',
+                          cursor: 'pointer',
+                        }}
+                        title="Hapus foto"
+                      >
+                        <X size={12} />
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <div>
+                <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '4px' }}>
+                  Catatan / Langkah Reproduksi
+                </label>
+                <textarea
+                  rows={3}
+                  value={formState.notes}
+                  onChange={(e) => setFormState({ ...formState, notes: e.target.value })}
+                  placeholder="Jelaskan kondisi bug atau langkah untuk mereproduksi..."
+                  style={{ width: '100%', padding: '8px 10px', borderRadius: '8px', border: '1px solid var(--border)', fontSize: '12px', resize: 'vertical' }}
+                />
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingTop: '8px', borderTop: '1px solid var(--border)' }}>
+                {editingBug ? (
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteBug(editingBug.id)}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '5px',
+                      padding: '7px 12px',
+                      borderRadius: '8px',
+                      border: '1px solid #fecaca',
+                      background: '#fff5f5',
+                      color: '#b71c1c',
+                      fontSize: '12px',
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <Trash2 size={13} />
+                    Hapus
+                  </button>
+                ) : (
+                  <div />
+                )}
+
+                <div style={{ display: 'flex', gap: '8px' }}>
+                  <button
+                    type="button"
+                    onClick={() => setModalOpen(false)}
+                    style={{ padding: '7px 14px', borderRadius: '8px', border: '1px solid var(--border)', background: '#ffffff', color: 'var(--text)', fontSize: '12px', fontWeight: 700, cursor: 'pointer' }}
+                  >
+                    Batal
+                  </button>
+                  <button
+                    type="submit"
+                    style={{ padding: '7px 16px', borderRadius: '8px', border: 'none', background: '#e53935', color: '#ffffff', fontSize: '12px', fontWeight: 700, cursor: 'pointer' }}
+                  >
+                    Simpan Bug
+                  </button>
+                </div>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Photo Lightbox */}
+      {lightboxPhoto && (
+        <div
+          onClick={() => setLightboxPhoto(null)}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(15, 23, 42, 0.78)',
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 1100,
+            padding: '24px',
+          }}
+        >
+          <div style={{ color: '#ffffff', fontSize: '13px', fontWeight: 700, marginBottom: '10px' }}>
+            {lightboxPhoto.title}
+          </div>
+          <img
+            src={lightboxPhoto.src}
+            alt={lightboxPhoto.title}
+            style={{ maxWidth: '90vw', maxHeight: '80vh', borderRadius: '10px', boxShadow: '0 20px 50px rgba(0,0,0,0.5)' }}
+          />
+        </div>
+      )}
+    </PageShell>
+  )
+}
