@@ -13,7 +13,9 @@ import {
   upsertBugToDb,
   deleteBugFromDb,
   compressImageToDataUrl,
+  applyBugStatusTimestamps,
 } from '@/lib/bug-monitoring-db'
+import BugGanttChartView from '@/components/BugGanttChartView'
 import {
   Bug,
   Plus,
@@ -25,6 +27,8 @@ import {
   Upload,
   Image as ImageIcon,
   RefreshCw,
+  LayoutList,
+  GanttChartSquare,
 } from 'lucide-react'
 
 const STORAGE_KEY = 'smarttrack_bugs_v2'
@@ -86,6 +90,8 @@ export default function BugMonitoringPage() {
   const [milestoneFilter, setMilestoneFilter] = useState('ALL')
   const [statusFilter, setStatusFilter] = useState('ALL')
   const [severityFilter, setSeverityFilter] = useState('ALL')
+  const [viewMode, setViewMode] = useState<'table' | 'gantt'>('table')
+  const [missingLifecycleCols, setMissingLifecycleCols] = useState(false)
 
   // Modal & Lightbox
   const [modalOpen, setModalOpen] = useState(false)
@@ -93,7 +99,7 @@ export default function BugMonitoringPage() {
   const [lightboxPhoto, setLightboxPhoto] = useState<{ title: string; src: string } | null>(null)
   const [uploadingPhoto, setUploadingPhoto] = useState(false)
 
-  const [formState, setFormState] = useState<Omit<ProjectBug, 'id' | 'createdAt' | 'updatedAt'>>({
+  const [formState, setFormState] = useState<Omit<ProjectBug, 'id' | 'updatedAt'>>({
     title: '',
     category: 'Bug',
     milestoneId: 'ms-3',
@@ -104,6 +110,10 @@ export default function BugMonitoringPage() {
     pic: '',
     photoData: undefined,
     notes: '',
+    createdAt: new Date().toISOString().slice(0, 10),
+    inProgressAt: '',
+    fixedAt: '',
+    closedAt: '',
   })
 
   const fetchBugs = useCallback(async () => {
@@ -185,7 +195,7 @@ export default function BugMonitoringPage() {
     setBugs((prev) =>
       prev.map((b) => {
         if (b.id !== bugId) return b
-        updated = { ...b, status: newStatus, updatedAt: today }
+        updated = applyBugStatusTimestamps(b, newStatus, today)
         return updated
       })
     )
@@ -194,6 +204,7 @@ export default function BugMonitoringPage() {
       const res = await upsertBugToDb(updated)
       setSyncState(res.ok ? 'saved' : 'error')
       if (res.ok) setDbSource('supabase')
+      if (res.missingLifecycleCols) setMissingLifecycleCols(true)
     }
   }
 
@@ -210,6 +221,10 @@ export default function BugMonitoringPage() {
       pic: '',
       photoData: undefined,
       notes: '',
+      createdAt: new Date().toISOString().slice(0, 10),
+      inProgressAt: '',
+      fixedAt: '',
+      closedAt: '',
     })
     setModalOpen(true)
   }
@@ -227,6 +242,10 @@ export default function BugMonitoringPage() {
       pic: bug.pic,
       photoData: bug.photoData,
       notes: bug.notes,
+      createdAt: bug.createdAt,
+      inProgressAt: bug.inProgressAt || '',
+      fixedAt: bug.fixedAt || '',
+      closedAt: bug.closedAt || '',
     })
     setModalOpen(true)
   }
@@ -265,13 +284,20 @@ export default function BugMonitoringPage() {
 
     let saved: ProjectBug
     if (editingBug) {
-      saved = {
+      const merged: ProjectBug = {
         ...editingBug,
         ...formState,
         reporter: formState.reporter.trim() || 'User',
         pic: formState.pic.trim() || 'Tim IT',
+        inProgressAt: formState.inProgressAt || undefined,
+        fixedAt: formState.fixedAt || undefined,
+        closedAt: formState.closedAt || undefined,
         updatedAt: today,
       }
+      saved =
+        editingBug.status !== formState.status
+          ? applyBugStatusTimestamps(merged, formState.status, today)
+          : merged
       setBugs((prev) => prev.map((b) => (b.id === editingBug.id ? saved : b)))
     } else {
       const prefix =
@@ -281,14 +307,18 @@ export default function BugMonitoringPage() {
           ? 'ENH'
           : 'BUG'
       const newId = `${prefix}-${String(bugs.length + 1).padStart(3, '0')}-${Date.now().toString().slice(-3)}`
-      saved = {
+      const base: ProjectBug = {
         id: newId,
         ...formState,
         reporter: formState.reporter.trim() || 'User',
         pic: formState.pic.trim() || 'Tim IT',
-        createdAt: today,
+        createdAt: formState.createdAt || today,
+        inProgressAt: formState.inProgressAt || undefined,
+        fixedAt: formState.fixedAt || undefined,
+        closedAt: formState.closedAt || undefined,
         updatedAt: today,
       }
+      saved = applyBugStatusTimestamps(base, formState.status, today)
       setBugs((prev) => [saved, ...prev])
     }
 
@@ -297,6 +327,7 @@ export default function BugMonitoringPage() {
     const res = await upsertBugToDb(saved)
     setSyncState(res.ok ? 'saved' : 'error')
     if (res.ok) setDbSource('supabase')
+    if (res.missingLifecycleCols) setMissingLifecycleCols(true)
   }
 
   const handleDeleteBug = async (bugId: string) => {
@@ -478,6 +509,51 @@ export default function BugMonitoringPage() {
               )
             })}
           </div>
+
+          <div style={{ display: 'inline-flex', background: '#f1f5f9', padding: '3px', borderRadius: '8px', border: '1px solid var(--border)' }}>
+            <button
+              type="button"
+              onClick={() => setViewMode('table')}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '5px',
+                padding: '4px 10px',
+                borderRadius: '6px',
+                border: 'none',
+                background: viewMode === 'table' ? '#ffffff' : 'transparent',
+                color: viewMode === 'table' ? 'var(--primary)' : 'var(--text-muted)',
+                fontSize: '11px',
+                fontWeight: 700,
+                cursor: 'pointer',
+                boxShadow: viewMode === 'table' ? '0 1px 3px rgba(0,0,0,0.08)' : 'none',
+              }}
+            >
+              <LayoutList size={13} />
+              Tabel ({filteredBugs.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('gantt')}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '5px',
+                padding: '4px 10px',
+                borderRadius: '6px',
+                border: 'none',
+                background: viewMode === 'gantt' ? '#ffffff' : 'transparent',
+                color: viewMode === 'gantt' ? 'var(--primary)' : 'var(--text-muted)',
+                fontSize: '11px',
+                fontWeight: 700,
+                cursor: 'pointer',
+                boxShadow: viewMode === 'gantt' ? '0 1px 3px rgba(0,0,0,0.08)' : 'none',
+              }}
+            >
+              <GanttChartSquare size={13} />
+              Gantt Timeline
+            </button>
+          </div>
         </div>
 
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' }}>
@@ -523,6 +599,16 @@ export default function BugMonitoringPage() {
           </select>
         </div>
 
+        {missingLifecycleCols && (
+          <div style={{ background: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: '8px', padding: '8px 12px', fontSize: '11px', color: '#1e40af' }}>
+            Info: Jalankan perintah <code>alter table public.project_bugs add column if not exists ...</code> dari{' '}
+            <code>supabase/project_monitoring_tasks.sql</code> di Supabase SQL Editor agar tanggal mulai/selesai tersimpan permanen.
+          </div>
+        )}
+
+        {viewMode === 'gantt' ? (
+          <BugGanttChartView bugs={filteredBugs} onSelectBug={openEditModal} />
+        ) : (
         <div style={{ overflowX: 'auto' }}>
           <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12px' }}>
             <thead>
@@ -533,6 +619,7 @@ export default function BugMonitoringPage() {
                 <th style={{ padding: '9px 10px', fontWeight: 800 }}>Foto</th>
                 <th style={{ padding: '9px 10px', fontWeight: 800 }}>Reporter</th>
                 <th style={{ padding: '9px 10px', fontWeight: 800 }}>PIC</th>
+                <th style={{ padding: '9px 10px', fontWeight: 800 }}>Riwayat Tanggal</th>
                 <th style={{ padding: '9px 10px', fontWeight: 800 }}>Prioritas</th>
                 <th style={{ padding: '9px 10px', fontWeight: 800 }}>Status</th>
                 <th style={{ padding: '9px 10px', fontWeight: 800, textAlign: 'right' }}>Aksi</th>
@@ -541,7 +628,7 @@ export default function BugMonitoringPage() {
             <tbody>
               {filteredBugs.length === 0 ? (
                 <tr>
-                  <td colSpan={9} style={{ padding: '28px', textAlign: 'center', color: 'var(--text-muted)', fontWeight: 600 }}>
+                  <td colSpan={10} style={{ padding: '28px', textAlign: 'center', color: 'var(--text-muted)', fontWeight: 600 }}>
                     Belum ada item yang sesuai filter.
                   </td>
                 </tr>
@@ -614,6 +701,13 @@ export default function BugMonitoringPage() {
                         {bug.pic}
                       </td>
 
+                      <td style={{ padding: '10px', verticalAlign: 'top', whiteSpace: 'nowrap', fontSize: '10px', lineHeight: 1.45 }}>
+                        <div style={{ color: 'var(--text)', fontWeight: 700 }}>Lapor: {bug.createdAt}</div>
+                        {bug.inProgressAt && <div style={{ color: '#1565d8' }}>Kerja: {bug.inProgressAt}</div>}
+                        {bug.fixedAt && <div style={{ color: '#e65100' }}>Fix: {bug.fixedAt}</div>}
+                        {bug.closedAt && <div style={{ color: '#2e7d32', fontWeight: 700 }}>Tutup: {bug.closedAt}</div>}
+                      </td>
+
                       <td style={{ padding: '10px', verticalAlign: 'top' }}>
                         <span
                           style={{
@@ -681,6 +775,7 @@ export default function BugMonitoringPage() {
             </tbody>
           </table>
         </div>
+        )}
       </div>
 
       {/* Add / Edit Modal */}
@@ -835,6 +930,54 @@ export default function BugMonitoringPage() {
                       <option key={st} value={st}>{st}</option>
                     ))}
                   </select>
+                </div>
+              </div>
+
+              {/* Lifecycle Timestamps */}
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '8px' }}>
+                <div>
+                  <label style={{ display: 'block', fontSize: '10px', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '3px' }}>
+                    Dilaporkan
+                  </label>
+                  <input
+                    type="date"
+                    value={formState.createdAt}
+                    onChange={(e) => setFormState({ ...formState, createdAt: e.target.value })}
+                    style={{ width: '100%', padding: '6px 7px', borderRadius: '7px', border: '1px solid var(--border)', fontSize: '11px' }}
+                  />
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '10px', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '3px' }}>
+                    Mulai Kerja
+                  </label>
+                  <input
+                    type="date"
+                    value={formState.inProgressAt || ''}
+                    onChange={(e) => setFormState({ ...formState, inProgressAt: e.target.value })}
+                    style={{ width: '100%', padding: '6px 7px', borderRadius: '7px', border: '1px solid var(--border)', fontSize: '11px' }}
+                  />
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '10px', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '3px' }}>
+                    Selesai (Fix)
+                  </label>
+                  <input
+                    type="date"
+                    value={formState.fixedAt || ''}
+                    onChange={(e) => setFormState({ ...formState, fixedAt: e.target.value })}
+                    style={{ width: '100%', padding: '6px 7px', borderRadius: '7px', border: '1px solid var(--border)', fontSize: '11px' }}
+                  />
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '10px', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '3px' }}>
+                    Ditutup
+                  </label>
+                  <input
+                    type="date"
+                    value={formState.closedAt || ''}
+                    onChange={(e) => setFormState({ ...formState, closedAt: e.target.value })}
+                    style={{ width: '100%', padding: '6px 7px', borderRadius: '7px', border: '1px solid var(--border)', fontSize: '11px' }}
+                  />
                 </div>
               </div>
 

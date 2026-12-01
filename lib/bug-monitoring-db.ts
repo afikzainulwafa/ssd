@@ -17,6 +17,9 @@ export interface ProjectBug {
   photoData?: string
   notes: string
   createdAt: string
+  inProgressAt?: string
+  fixedAt?: string
+  closedAt?: string
   updatedAt: string
 }
 
@@ -32,8 +35,9 @@ export const INITIAL_BUGS: ProjectBug[] = [
     reporter: 'Afik Zainul',
     pic: 'Eko Wijaya',
     notes: 'Perlu filter gap > 800m agar garis tidak menarik garis lurus menyeberangi blok.',
-    createdAt: '2026-08-08',
-    updatedAt: '2026-08-10',
+    createdAt: '2026-11-26',
+    inProgressAt: '2026-11-28',
+    updatedAt: '2026-11-28',
   },
   {
     id: 'ADJ-002',
@@ -42,12 +46,15 @@ export const INITIAL_BUGS: ProjectBug[] = [
     milestoneId: 'ms-3',
     module: 'Utilisasi Kendaraan & GPS',
     severity: 'Medium',
-    status: 'Open',
+    status: 'Closed',
     reporter: 'Tim Bisnis',
     pic: 'Citra Dewi',
     notes: 'Ikuti styling accent-bordered cards seperti pada mockup terbaru.',
-    createdAt: '2026-08-11',
-    updatedAt: '2026-08-11',
+    createdAt: '2026-11-24',
+    inProgressAt: '2026-11-25',
+    fixedAt: '2026-11-26',
+    closedAt: '2026-11-27',
+    updatedAt: '2026-11-27',
   },
   {
     id: 'ENH-003',
@@ -60,8 +67,8 @@ export const INITIAL_BUGS: ProjectBug[] = [
     reporter: 'Tim Operasional',
     pic: 'Dian Kusuma',
     notes: 'Permintaan tambahan agar nama file CSV menyertakan periode tanggal aktif.',
-    createdAt: '2026-08-12',
-    updatedAt: '2026-08-12',
+    createdAt: '2026-11-29',
+    updatedAt: '2026-11-29',
   },
 ]
 
@@ -80,6 +87,9 @@ interface DbBugRow {
   photo_data: string | null
   notes: string
   created_at: string
+  in_progress_at?: string | null
+  fixed_at?: string | null
+  closed_at?: string | null
   updated_at: string
 }
 
@@ -100,12 +110,15 @@ function rowToBug(row: DbBugRow): ProjectBug {
     photoData: row.photo_data || undefined,
     notes: row.notes || '',
     createdAt: row.created_at,
+    inProgressAt: row.in_progress_at || undefined,
+    fixedAt: row.fixed_at || undefined,
+    closedAt: row.closed_at || undefined,
     updatedAt: row.updated_at,
   }
 }
 
-function bugToRow(bug: ProjectBug): DbBugRow {
-  return {
+function bugToRow(bug: ProjectBug, includeLifecycle = true): Record<string, unknown> {
+  const base: Record<string, unknown> = {
     id: bug.id,
     title: bug.title,
     category: bug.category || 'Bug',
@@ -120,6 +133,37 @@ function bugToRow(bug: ProjectBug): DbBugRow {
     created_at: bug.createdAt,
     updated_at: bug.updatedAt,
   }
+  if (includeLifecycle) {
+    base.in_progress_at = bug.inProgressAt || null
+    base.fixed_at = bug.fixedAt || null
+    base.closed_at = bug.closedAt || null
+  }
+  return base
+}
+
+export function applyBugStatusTimestamps(
+  bug: ProjectBug,
+  nextStatus: BugStatus,
+  today = new Date().toISOString().slice(0, 10)
+): ProjectBug {
+  const next: ProjectBug = {
+    ...bug,
+    status: nextStatus,
+    updatedAt: today,
+  }
+  if (nextStatus === 'In Progress' && !next.inProgressAt) {
+    next.inProgressAt = today
+  } else if (nextStatus === 'Fixed') {
+    if (!next.inProgressAt) next.inProgressAt = today
+    if (!next.fixedAt) next.fixedAt = today
+  } else if (nextStatus === 'Verified' || nextStatus === 'Closed') {
+    if (!next.inProgressAt) next.inProgressAt = today
+    if (!next.fixedAt) next.fixedAt = today
+    if (!next.closedAt) next.closedAt = today
+  } else if (nextStatus === 'Open') {
+    next.closedAt = undefined
+  }
+  return next
 }
 
 export interface LoadBugsResult {
@@ -162,7 +206,7 @@ export async function loadBugsFromDb(): Promise<LoadBugsResult> {
   if (!data || data.length === 0) {
     const { error: seedError } = await supabase
       .from(TABLE)
-      .upsert(INITIAL_BUGS.map(bugToRow), { onConflict: 'id' })
+      .upsert(INITIAL_BUGS.map((b) => bugToRow(b, true)), { onConflict: 'id' })
     if (seedError) {
       return {
         bugs: INITIAL_BUGS,
@@ -181,10 +225,23 @@ export async function loadBugsFromDb(): Promise<LoadBugsResult> {
   }
 }
 
-export async function upsertBugToDb(bug: ProjectBug): Promise<{ ok: boolean; error?: string }> {
+export async function upsertBugToDb(bug: ProjectBug): Promise<{ ok: boolean; error?: string; missingLifecycleCols?: boolean }> {
   if (!isSupabaseConfigured) return { ok: false, error: 'Supabase not configured' }
-  const { error } = await supabase.from(TABLE).upsert(bugToRow(bug), { onConflict: 'id' })
-  if (error) return { ok: false, error: error.message }
+  const { error } = await supabase.from(TABLE).upsert(bugToRow(bug, true), { onConflict: 'id' })
+  if (error) {
+    const isMissingCol =
+      error.code === 'PGRST204' ||
+      error.code === '42703' ||
+      error.message?.toLowerCase().includes('column')
+    if (isMissingCol) {
+      const retry = await supabase.from(TABLE).upsert(bugToRow(bug, false), { onConflict: 'id' })
+      if (!retry.error) {
+        return { ok: true, missingLifecycleCols: true }
+      }
+      return { ok: false, error: retry.error.message }
+    }
+    return { ok: false, error: error.message }
+  }
   return { ok: true }
 }
 

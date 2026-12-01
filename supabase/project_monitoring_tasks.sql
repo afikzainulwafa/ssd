@@ -41,10 +41,16 @@ create table if not exists public.project_bugs (
   photo_data text,
   notes text not null default '',
   created_at text not null,
+  in_progress_at text,
+  fixed_at text,
+  closed_at text,
   updated_at text not null
 );
 
 alter table public.project_bugs add column if not exists category text not null default 'Bug';
+alter table public.project_bugs add column if not exists in_progress_at text;
+alter table public.project_bugs add column if not exists fixed_at text;
+alter table public.project_bugs add column if not exists closed_at text;
 
 alter table public.project_bugs enable row level security;
 drop policy if exists "Allow full access to project_bugs" on public.project_bugs;
@@ -53,3 +59,7 @@ create policy "Allow full access to project_bugs"
   for all
   using (true)
   with check (true);
+
+grant usage on schema public to anon, authenticated;
+grant select, insert, update, delete on table public.project_monitoring_tasks to anon, authenticated;
+grant select, insert, update, delete on table public.project_bugs to anon, authenticated;
