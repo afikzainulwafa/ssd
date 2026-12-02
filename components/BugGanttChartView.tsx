@@ -2,7 +2,21 @@
 
 import React, { useMemo, useState, useEffect } from 'react'
 import { Maximize2, Minimize2 } from 'lucide-react'
-import { ProjectBug } from '@/lib/bug-monitoring-db'
+import { BugSeverity, ProjectBug } from '@/lib/bug-monitoring-db'
+
+function getSeverityStyle(sev: BugSeverity): { bg: string; color: string; border: string } {
+  switch (sev) {
+    case 'Critical':
+      return { bg: '#b71c1c', color: '#ffffff', border: '#991b1b' }
+    case 'High':
+      return { bg: '#ffebee', color: '#c62828', border: '#ef9a9a' }
+    case 'Medium':
+      return { bg: '#fff8e1', color: '#f57f17', border: '#ffe082' }
+    case 'Low':
+    default:
+      return { bg: '#f1f5f9', color: '#475569', border: '#cbd5e1' }
+  }
+}
 
 interface BugGanttChartViewProps {
   bugs: ProjectBug[]
@@ -311,6 +325,7 @@ export default function BugGanttChartView({ bugs, onSelectBug }: BugGanttChartVi
             {bugs.map((bug) => {
               const { segments, days } = buildSegments(bug, todayMs)
               const isDone = bug.status === 'Verified' || bug.status === 'Closed'
+              const sevStyle = getSeverityStyle(bug.severity)
               return (
                 <div
                   key={bug.id}
@@ -340,19 +355,34 @@ export default function BugGanttChartView({ bugs, onSelectBug }: BugGanttChartVi
                         <span style={{ color: 'var(--primary)', marginRight: '5px' }}>{bug.id}</span>
                         {bug.title}
                       </span>
-                      <span
-                        style={{
-                          fontSize: '10px',
-                          fontWeight: 800,
-                          padding: '1px 6px',
-                          borderRadius: '8px',
-                          background: isDone ? '#e8f5e9' : '#f1f5f9',
-                          color: isDone ? '#1b5e20' : '#475569',
-                          flexShrink: 0,
-                        }}
-                      >
-                        {days}h
-                      </span>
+                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', flexShrink: 0 }}>
+                        <span
+                          style={{
+                            fontSize: '9px',
+                            fontWeight: 800,
+                            padding: '1px 6px',
+                            borderRadius: '8px',
+                            background: sevStyle.bg,
+                            color: sevStyle.color,
+                            border: `1px solid ${sevStyle.border}`,
+                          }}
+                        >
+                          {bug.severity}
+                        </span>
+                        <span
+                          style={{
+                            fontSize: '10px',
+                            fontWeight: 800,
+                            padding: '1px 6px',
+                            borderRadius: '8px',
+                            background: isDone ? '#e8f5e9' : '#f1f5f9',
+                            color: isDone ? '#1b5e20' : '#475569',
+                          }}
+                          title={`Umur / durasi penanganan: ${days} hari`}
+                        >
+                          {days} hari
+                        </span>
+                      </div>
                     </div>
                     <div style={{ fontSize: '10px', color: 'var(--text-muted)', marginTop: '2px' }}>
                       {bug.category} · Dilaporkan {formatDateShort(bug.createdAt)}
