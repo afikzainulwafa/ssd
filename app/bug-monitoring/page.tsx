@@ -29,6 +29,7 @@ import {
   RefreshCw,
   LayoutList,
   GanttChartSquare,
+  Info,
 } from 'lucide-react'
 
 const STORAGE_KEY = 'smarttrack_bugs_v2'
@@ -95,6 +96,7 @@ export default function BugMonitoringPage() {
 
   // Modal & Lightbox
   const [modalOpen, setModalOpen] = useState(false)
+  const [showPriorityInfo, setShowPriorityInfo] = useState(false)
   const [editingBug, setEditingBug] = useState<ProjectBug | null>(null)
   const [lightboxPhoto, setLightboxPhoto] = useState<{ title: string; src: string } | null>(null)
   const [uploadingPhoto, setUploadingPhoto] = useState(false)
@@ -511,9 +513,13 @@ export default function BugMonitoringPage() {
           </div>
 
           <div style={{ display: 'inline-flex', background: '#f1f5f9', padding: '3px', borderRadius: '8px', border: '1px solid var(--border)' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
             <button
               type="button"
               onClick={() => setViewMode('table')}
+              onClick={() => setShowPriorityInfo((prev) => !prev)}
+              title="Panduan Prioritas (Critical, High, Medium, Low)"
+              aria-expanded={showPriorityInfo}
               style={{
                 display: 'inline-flex',
                 alignItems: 'center',
@@ -523,6 +529,11 @@ export default function BugMonitoringPage() {
                 border: 'none',
                 background: viewMode === 'table' ? '#ffffff' : 'transparent',
                 color: viewMode === 'table' ? 'var(--primary)' : 'var(--text-muted)',
+                padding: '5px 10px',
+                borderRadius: '8px',
+                border: `1px solid ${showPriorityInfo ? '#90caf9' : 'var(--border)'}`,
+                background: showPriorityInfo ? '#e3effd' : '#f8fafc',
+                color: showPriorityInfo ? '#0d47a1' : 'var(--text-muted)',
                 fontSize: '11px',
                 fontWeight: 700,
                 cursor: 'pointer',
@@ -531,6 +542,8 @@ export default function BugMonitoringPage() {
             >
               <LayoutList size={13} />
               Tabel ({filteredBugs.length})
+              <Info size={14} />
+              Panduan Prioritas
             </button>
             <button
               type="button"
@@ -553,8 +566,85 @@ export default function BugMonitoringPage() {
               <GanttChartSquare size={13} />
               Gantt Timeline
             </button>
+
+            <div style={{ display: 'inline-flex', background: '#f1f5f9', padding: '3px', borderRadius: '8px', border: '1px solid var(--border)' }}>
+              <button
+                type="button"
+                onClick={() => setViewMode('table')}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '5px',
+                  padding: '4px 10px',
+                  borderRadius: '6px',
+                  border: 'none',
+                  background: viewMode === 'table' ? '#ffffff' : 'transparent',
+                  color: viewMode === 'table' ? 'var(--primary)' : 'var(--text-muted)',
+                  fontSize: '11px',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                  boxShadow: viewMode === 'table' ? '0 1px 3px rgba(0,0,0,0.08)' : 'none',
+                }}
+              >
+                <LayoutList size={13} />
+                Tabel ({filteredBugs.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('gantt')}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '5px',
+                  padding: '4px 10px',
+                  borderRadius: '6px',
+                  border: 'none',
+                  background: viewMode === 'gantt' ? '#ffffff' : 'transparent',
+                  color: viewMode === 'gantt' ? 'var(--primary)' : 'var(--text-muted)',
+                  fontSize: '11px',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                  boxShadow: viewMode === 'gantt' ? '0 1px 3px rgba(0,0,0,0.08)' : 'none',
+                }}
+              >
+                <GanttChartSquare size={13} />
+                Gantt Timeline
+              </button>
+            </div>
           </div>
         </div>
+
+        {showPriorityInfo && (
+          <div
+            style={{
+              background: '#f8fafc',
+              border: '1px solid #cbd5e1',
+              borderRadius: '8px',
+              padding: '10px 12px',
+              display: 'grid',
+              gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
+              gap: '8px',
+              fontSize: '11px',
+            }}
+          >
+            <div style={{ background: '#ffffff', border: '1px solid #ef9a9a', borderRadius: '6px', padding: '7px 9px' }}>
+              <div style={{ fontWeight: 800, color: '#b71c1c', marginBottom: '2px' }}>Critical</div>
+              <div style={{ color: 'var(--text-muted)', lineHeight: 1.35 }}>Potensi stopper, mengganggu operasional utama.</div>
+            </div>
+            <div style={{ background: '#ffffff', border: '1px solid #fecaca', borderRadius: '6px', padding: '7px 9px' }}>
+              <div style={{ fontWeight: 800, color: '#c62828', marginBottom: '2px' }}>High</div>
+              <div style={{ color: 'var(--text-muted)', lineHeight: 1.35 }}>Fitur penting terganggu/tidak akurat, masih ada workaround.</div>
+            </div>
+            <div style={{ background: '#ffffff', border: '1px solid #ffe082', borderRadius: '6px', padding: '7px 9px' }}>
+              <div style={{ fontWeight: 800, color: '#e65100', marginBottom: '2px' }}>Medium</div>
+              <div style={{ color: 'var(--text-muted)', lineHeight: 1.35 }}>Fungsi utama normal, perlu penyesuaian (adjustment) UI/minor.</div>
+            </div>
+            <div style={{ background: '#ffffff', border: '1px solid #cbd5e1', borderRadius: '6px', padding: '7px 9px' }}>
+              <div style={{ fontWeight: 800, color: '#475569', marginBottom: '2px' }}>Low</div>
+              <div style={{ color: 'var(--text-muted)', lineHeight: 1.35 }}>Kosmetik ringan atau enhancement di luar alur utama.</div>
+            </div>
+          </div>
+        )}
 
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' }}>
           <div style={{ position: 'relative', minWidth: '240px', flex: '1 1 240px', maxWidth: '340px' }}>
