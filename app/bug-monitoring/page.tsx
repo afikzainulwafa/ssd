@@ -98,8 +98,9 @@ export default function BugMonitoringPage() {
   const [modalOpen, setModalOpen] = useState(false)
   const [showPriorityInfo, setShowPriorityInfo] = useState(false)
   const [editingBug, setEditingBug] = useState<ProjectBug | null>(null)
-  const [lightboxPhoto, setLightboxPhoto] = useState<{ title: string; src: string } | null>(null)
-  const [uploadingPhoto, setUploadingPhoto] = useState(false)
+  const [lightboxData, setLightboxData] = useState<{ title: string; before: string[]; after: string[] } | null>(null)
+  const [pasteTarget, setPasteTarget] = useState<'before' | 'after'>('before')
+  const [uploadingPhoto, setUploadingPhoto] = useState<'before' | 'after' | null>(null)
 
   const [formState, setFormState] = useState<Omit<ProjectBug, 'id' | 'updatedAt'>>({
     title: '',
@@ -111,6 +112,8 @@ export default function BugMonitoringPage() {
     reporter: '',
     pic: '',
     photoData: undefined,
+    photosBefore: [],
+    photosAfter: [],
     notes: '',
     createdAt: new Date().toISOString().slice(0, 10),
     inProgressAt: '',
@@ -222,16 +225,21 @@ export default function BugMonitoringPage() {
       reporter: '',
       pic: '',
       photoData: undefined,
+      photosBefore: [],
+      photosAfter: [],
       notes: '',
       createdAt: new Date().toISOString().slice(0, 10),
       inProgressAt: '',
       fixedAt: '',
       closedAt: '',
     })
+    setPasteTarget('before')
     setModalOpen(true)
   }
 
   const openEditModal = (bug: ProjectBug) => {
+    const beforeList = bug.photosBefore && bug.photosBefore.length > 0 ? bug.photosBefore : bug.photoData ? [bug.photoData] : []
+    const afterList = bug.photosAfter || []
     setEditingBug(bug)
     setFormState({
       title: bug.title,
@@ -242,40 +250,65 @@ export default function BugMonitoringPage() {
       status: bug.status,
       reporter: bug.reporter,
       pic: bug.pic,
-      photoData: bug.photoData,
+      photoData: beforeList[0] || afterList[0],
+      photosBefore: beforeList,
+      photosAfter: afterList,
       notes: bug.notes,
       createdAt: bug.createdAt,
       inProgressAt: bug.inProgressAt || '',
       fixedAt: bug.fixedAt || '',
       closedAt: bug.closedAt || '',
     })
+    setPasteTarget('before')
     setModalOpen(true)
   }
 
-  const handlePhotoSelect = async (file: File | null | undefined) => {
-    if (!file) return
-    setUploadingPhoto(true)
+  const handlePhotosSelect = async (files: FileList | File[] | null | undefined, target: 'before' | 'after') => {
+    if (!files || files.length === 0) return
+    const key = target === 'before' ? 'photosBefore' : 'photosAfter'
+    const currentCount = (formState[key] || []).length
+    const remaining = Math.max(0, 5 - currentCount)
+    if (remaining === 0) return
+
+    setUploadingPhoto(target)
     try {
-      const dataUrl = await compressImageToDataUrl(file)
-      setFormState((prev) => ({ ...prev, photoData: dataUrl }))
-    } catch {
-      // ignore invalid image
+      const selected = Array.from(files).slice(0, remaining)
+      const compressed: string[] = []
+      for (const file of selected) {
+        try {
+          const url = await compressImageToDataUrl(file, 900, 0.7)
+          compressed.push(url)
+        } catch {
+          // skip invalid image
+        }
+      }
+      if (compressed.length > 0) {
+        setFormState((prev) => {
+          const nextList = [...(prev[key] || []), ...compressed].slice(0, 5)
+          return {
+            ...prev,
+            [key]: nextList,
+            photoData: target === 'before' ? nextList[0] : prev.photoData || nextList[0],
+          }
+        })
+      }
     } finally {
-      setUploadingPhoto(false)
+      setUploadingPhoto(null)
     }
   }
 
   const handlePastePhoto = async (e: React.ClipboardEvent) => {
     const items = e.clipboardData?.items
     if (!items) return
+    const pastedFiles: File[] = []
     for (let i = 0; i < items.length; i++) {
       if (items[i].type.startsWith('image/')) {
         const file = items[i].getAsFile()
-        if (file) {
-          await handlePhotoSelect(file)
-          break
-        }
+        if (file) pastedFiles.push(file)
       }
+    }
+    if (pastedFiles.length > 0) {
+      await handlePhotosSelect(pastedFiles, pasteTarget)
     }
   }
 
@@ -728,28 +761,46 @@ export default function BugMonitoringPage() {
                       </td>
 
                       <td style={{ padding: '10px', verticalAlign: 'top' }}>
-                        {bug.photoData ? (
-                          <button
-                            type="button"
-                            onClick={() => setLightboxPhoto({ title: bug.title, src: bug.photoData! })}
-                            style={{
-                              padding: 0,
-                              border: '1px solid var(--border)',
-                              borderRadius: '6px',
-                              overflow: 'hidden',
-                              cursor: 'pointer',
-                              background: '#f8fafc',
-                              display: 'block',
-                            }}
-                            title="Klik untuk perbesar foto"
-                          >
-                            <img src={bug.photoData} alt={bug.title} style={{ width: '52px', height: '38px', objectFit: 'cover', display: 'block' }} />
-                          </button>
-                        ) : (
-                          <span style={{ fontSize: '11px', color: '#94a3b8', display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
-                            <ImageIcon size={12} /> —
-                          </span>
-                        )}
+                        {(() => {
+                          const beforeList = bug.photosBefore && bug.photosBefore.length > 0 ? bug.photosBefore : bug.photoData ? [bug.photoData] : []
+                          const afterList = bug.photosAfter || []
+                          if (beforeList.length === 0 && afterList.length === 0) {
+                            return (
+                              <span style={{ fontSize: '11px', color: '#94a3b8', display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
+                                <ImageIcon size={12} /> —
+                              </span>
+                            )
+                          }
+                          return (
+                            <button
+                              type="button"
+                              onClick={() => setLightboxData({ title: `${bug.id} · ${bug.title}`, before: beforeList, after: afterList })}
+                              style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '4px',
+                                padding: '3px',
+                                border: '1px solid var(--border)',
+                                borderRadius: '6px',
+                                cursor: 'pointer',
+                                background: '#f8fafc',
+                              }}
+                              title={`Before: ${beforeList.length} foto · After: ${afterList.length} foto (klik untuk lihat)`}
+                            >
+                              {beforeList[0] && (
+                                <img src={beforeList[0]} alt="Before" style={{ width: '40px', height: '32px', objectFit: 'cover', borderRadius: '4px', border: '1px solid #ef9a9a' }} />
+                              )}
+                              {afterList[0] && (
+                                <img src={afterList[0]} alt="After" style={{ width: '40px', height: '32px', objectFit: 'cover', borderRadius: '4px', border: '1px solid #86efac' }} />
+                              )}
+                              <span style={{ fontSize: '10px', fontWeight: 800, color: 'var(--text-muted)', padding: '0 4px', whiteSpace: 'nowrap' }}>
+                                {beforeList.length > 0 && `B:${beforeList.length}`}
+                                {beforeList.length > 0 && afterList.length > 0 && ' · '}
+                                {afterList.length > 0 && `A:${afterList.length}`}
+                              </span>
+                            </button>
+                          )
+                        })()}
                       </td>
 
                       <td style={{ padding: '10px', verticalAlign: 'top', whiteSpace: 'nowrap', fontWeight: 700, color: 'var(--text)' }}>
@@ -1040,79 +1091,112 @@ export default function BugMonitoringPage() {
                 </div>
               </div>
 
-              {/* Photo Upload / Paste */}
-              <div>
-                <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '4px' }}>
-                  Foto / Screenshot Bukti (Upload file atau Paste Ctrl+V)
-                </label>
-                <div
-                  style={{
-                    border: '1.5px dashed #cbd5e1',
-                    borderRadius: '8px',
-                    padding: '10px',
-                    background: '#f8fafc',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: '8px',
-                    alignItems: 'flex-start',
-                  }}
-                >
-                  <label
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '6px',
-                      padding: '6px 12px',
-                      borderRadius: '7px',
-                      background: '#ffffff',
-                      border: '1px solid var(--border)',
-                      fontSize: '11px',
-                      fontWeight: 700,
-                      cursor: 'pointer',
-                      color: 'var(--text)',
-                    }}
-                  >
-                    <Upload size={13} />
-                    {uploadingPhoto ? 'Memproses foto...' : 'Pilih Foto / Screenshot'}
-                    <input
-                      type="file"
-                      accept="image/*"
-                      style={{ display: 'none' }}
-                      onChange={(e) => handlePhotoSelect(e.target.files?.[0])}
-                    />
-                  </label>
+              {/* Photo Upload / Paste — Before & After (max 5 each) */}
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+                {(['before', 'after'] as const).map((section) => {
+                  const list = (section === 'before' ? formState.photosBefore : formState.photosAfter) || []
+                  const isBefore = section === 'before'
+                  const isPasteActive = pasteTarget === section
+                  return (
+                    <div
+                      key={section}
+                      onClick={() => setPasteTarget(section)}
+                      style={{
+                        border: `1.5px dashed ${isPasteActive ? (isBefore ? '#ef4444' : '#22c55e') : '#cbd5e1'}`,
+                        borderRadius: '8px',
+                        padding: '10px',
+                        background: isBefore ? '#fffafa' : '#f0fdf4',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '8px',
+                      }}
+                    >
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <span style={{ fontSize: '11px', fontWeight: 800, color: isBefore ? '#b71c1c' : '#166534' }}>
+                          {isBefore ? 'Foto Before / Error' : 'Foto After / Hasil Fix'}
+                        </span>
+                        <span style={{ fontSize: '10px', fontWeight: 700, color: 'var(--text-muted)' }}>
+                          {list.length}/5
+                        </span>
+                      </div>
 
-                  {formState.photoData && (
-                    <div style={{ position: 'relative', display: 'inline-block' }}>
-                      <img
-                        src={formState.photoData}
-                        alt="Preview"
-                        style={{ maxHeight: '140px', borderRadius: '6px', border: '1px solid var(--border)' }}
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setFormState((prev) => ({ ...prev, photoData: undefined }))}
-                        style={{
-                          position: 'absolute',
-                          top: '4px',
-                          right: '4px',
-                          background: 'rgba(15, 23, 42, 0.75)',
-                          color: '#ffffff',
-                          border: 'none',
-                          borderRadius: '50%',
-                          width: '22px',
-                          height: '22px',
-                          display: 'grid',
-                          placeItems: 'center',
-                          cursor: 'pointer',
-                        }}
-                        title="Hapus foto"
-                      >
-                        <X size={12} />
-                      </button>
+                      {list.length < 5 && (
+                        <label
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '5px',
+                            padding: '5px 10px',
+                            borderRadius: '7px',
+                            background: '#ffffff',
+                            border: '1px solid var(--border)',
+                            fontSize: '11px',
+                            fontWeight: 700,
+                            cursor: 'pointer',
+                            color: 'var(--text)',
+                            width: 'fit-content',
+                          }}
+                        >
+                          <Upload size={12} />
+                          {uploadingPhoto === section ? 'Memproses...' : 'Pilih Foto / Paste Ctrl+V'}
+                          <input
+                            type="file"
+                            accept="image/*"
+                            multiple
+                            style={{ display: 'none' }}
+                            onChange={(e) => handlePhotosSelect(e.target.files, section)}
+                          />
+                        </label>
+                      )}
+
+                      {list.length > 0 && (
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+                          {list.map((src, idx) => (
+                            <div key={idx} style={{ position: 'relative' }}>
+                              <img
+                                src={src}
+                                alt={`${section}-${idx + 1}`}
+                                style={{ width: '58px', height: '46px', objectFit: 'cover', borderRadius: '6px', border: '1px solid var(--border)' }}
+                              />
+                              <button
+                                type="button"
+                                onClick={(ev) => {
+                                  ev.stopPropagation()
+                                  const key = isBefore ? 'photosBefore' : 'photosAfter'
+                                  setFormState((prev) => {
+                                    const next = (prev[key] || []).filter((_, i) => i !== idx)
+                                    return {
+                                      ...prev,
+                                      [key]: next,
+                                      photoData: isBefore ? next[0] || (prev.photosAfter || [])[0] : prev.photoData,
+                                    }
+                                  })
+                                }}
+                                style={{
+                                  position: 'absolute',
+                                  top: '-5px',
+                                  right: '-5px',
+                                  background: 'rgba(15, 23, 42, 0.85)',
+                                  color: '#ffffff',
+                                  border: 'none',
+                                  borderRadius: '50%',
+                                  width: '18px',
+                                  height: '18px',
+                                  display: 'grid',
+                                  placeItems: 'center',
+                                  cursor: 'pointer',
+                                }}
+                                title="Hapus foto"
+                              >
+                                <X size={10} />
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      )}
                     </div>
-                  )}
-                </div>
+                  )
+                })}
               </div>
 
               <div>
@@ -1175,30 +1259,75 @@ export default function BugMonitoringPage() {
         </div>
       )}
 
-      {/* Photo Lightbox */}
-      {lightboxPhoto && (
+      {/* Photo Lightbox Gallery (Before & After) */}
+      {lightboxData && (
         <div
-          onClick={() => setLightboxPhoto(null)}
+          onClick={() => setLightboxData(null)}
           style={{
             position: 'fixed',
             inset: 0,
-            background: 'rgba(15, 23, 42, 0.78)',
+            background: 'rgba(15, 23, 42, 0.85)',
             display: 'flex',
             flexDirection: 'column',
             alignItems: 'center',
             justifyContent: 'center',
             zIndex: 1100,
             padding: '24px',
+            overflowY: 'auto',
           }}
         >
-          <div style={{ color: '#ffffff', fontSize: '13px', fontWeight: 700, marginBottom: '10px' }}>
-            {lightboxPhoto.title}
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              background: '#ffffff',
+              borderRadius: '12px',
+              padding: '18px 20px',
+              maxWidth: '960px',
+              width: '100%',
+              maxHeight: '88vh',
+              overflowY: 'auto',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '16px',
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--border)', paddingBottom: '10px' }}>
+              <div style={{ fontSize: '14px', fontWeight: 800, color: 'var(--text)' }}>{lightboxData.title}</div>
+              <button
+                type="button"
+                onClick={() => setLightboxData(null)}
+                style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)' }}
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            {lightboxData.before.length > 0 && (
+              <div>
+                <div style={{ fontSize: '12px', fontWeight: 800, color: '#b71c1c', marginBottom: '8px' }}>
+                  Before / Error ({lightboxData.before.length})
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '10px' }}>
+                  {lightboxData.before.map((src, i) => (
+                    <img key={i} src={src} alt={`Before ${i + 1}`} style={{ width: '100%', maxHeight: '360px', objectFit: 'contain', borderRadius: '8px', border: '1px solid #fecaca', background: '#f8fafc' }} />
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {lightboxData.after.length > 0 && (
+              <div>
+                <div style={{ fontSize: '12px', fontWeight: 800, color: '#166534', marginBottom: '8px' }}>
+                  After / Hasil Perbaikan ({lightboxData.after.length})
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '10px' }}>
+                  {lightboxData.after.map((src, i) => (
+                    <img key={i} src={src} alt={`After ${i + 1}`} style={{ width: '100%', maxHeight: '360px', objectFit: 'contain', borderRadius: '8px', border: '1px solid #bbf7d0', background: '#f8fafc' }} />
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
-          <img
-            src={lightboxPhoto.src}
-            alt={lightboxPhoto.title}
-            style={{ maxWidth: '90vw', maxHeight: '80vh', borderRadius: '10px', boxShadow: '0 20px 50px rgba(0,0,0,0.5)' }}
-          />
         </div>
       )}
     </PageShell>

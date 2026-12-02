@@ -15,6 +15,8 @@ export interface ProjectBug {
   reporter: string
   pic: string
   photoData?: string
+  photosBefore?: string[]
+  photosAfter?: string[]
   notes: string
   createdAt: string
   inProgressAt?: string
@@ -93,10 +95,35 @@ interface DbBugRow {
   updated_at: string
 }
 
+export function parsePhotoData(raw?: string | null): { before: string[]; after: string[] } {
+  if (!raw) return { before: [], after: [] }
+  const trimmed = raw.trim()
+  if (trimmed.startsWith('{')) {
+    try {
+      const parsed = JSON.parse(trimmed) as { before?: unknown; after?: unknown }
+      return {
+        before: Array.isArray(parsed.before) ? parsed.before.filter((x): x is string => typeof x === 'string').slice(0, 5) : [],
+        after: Array.isArray(parsed.after) ? parsed.after.filter((x): x is string => typeof x === 'string').slice(0, 5) : [],
+      }
+    } catch {
+      return { before: [], after: [] }
+    }
+  }
+  return { before: [trimmed], after: [] }
+}
+
+export function serializePhotoData(before?: string[], after?: string[]): string | null {
+  const b = (before || []).filter(Boolean).slice(0, 5)
+  const a = (after || []).filter(Boolean).slice(0, 5)
+  if (b.length === 0 && a.length === 0) return null
+  return JSON.stringify({ before: b, after: a })
+}
+
 function rowToBug(row: DbBugRow): ProjectBug {
   const cat = row.category
   const validCategory: IssueCategory =
     cat === 'Adjustment' || cat === 'Enhancement' ? cat : 'Bug'
+  const { before, after } = parsePhotoData(row.photo_data)
   return {
     id: row.id,
     title: row.title,
@@ -107,7 +134,9 @@ function rowToBug(row: DbBugRow): ProjectBug {
     status: row.status as BugStatus,
     reporter: row.reporter,
     pic: row.pic,
-    photoData: row.photo_data || undefined,
+    photoData: before[0] || after[0] || undefined,
+    photosBefore: before,
+    photosAfter: after,
     notes: row.notes || '',
     createdAt: row.created_at,
     inProgressAt: row.in_progress_at || undefined,
@@ -118,6 +147,8 @@ function rowToBug(row: DbBugRow): ProjectBug {
 }
 
 function bugToRow(bug: ProjectBug, includeLifecycle = true): Record<string, unknown> {
+  const before = bug.photosBefore && bug.photosBefore.length > 0 ? bug.photosBefore : bug.photoData ? [bug.photoData] : []
+  const after = bug.photosAfter || []
   const base: Record<string, unknown> = {
     id: bug.id,
     title: bug.title,
@@ -128,7 +159,7 @@ function bugToRow(bug: ProjectBug, includeLifecycle = true): Record<string, unkn
     status: bug.status,
     reporter: bug.reporter,
     pic: bug.pic,
-    photo_data: bug.photoData || null,
+    photo_data: serializePhotoData(before, after),
     notes: bug.notes,
     created_at: bug.createdAt,
     updated_at: bug.updatedAt,
