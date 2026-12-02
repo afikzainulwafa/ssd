@@ -104,6 +104,25 @@ function buildSegments(bug: ProjectBug, todayMs: number): { segments: TimelineSe
 export default function BugGanttChartView({ bugs, onSelectBug }: BugGanttChartViewProps) {
   const [isFullscreen, setIsFullscreen] = useState(false)
   const [zoomLevel, setZoomLevel] = useState<'normal' | 'wide'>('normal')
+  const [sortOrder, setSortOrder] = useState<'oldest' | 'newest' | 'severity'>('oldest')
+
+  const sortedBugs = useMemo(() => {
+    const sevWeight: Record<BugSeverity, number> = { Critical: 4, High: 3, Medium: 2, Low: 1 }
+    const list = [...bugs]
+    list.sort((a, b) => {
+      if (sortOrder === 'oldest') {
+        const cmp = a.createdAt.localeCompare(b.createdAt)
+        return cmp !== 0 ? cmp : a.id.localeCompare(b.id)
+      }
+      if (sortOrder === 'newest') {
+        const cmp = b.createdAt.localeCompare(a.createdAt)
+        return cmp !== 0 ? cmp : a.id.localeCompare(b.id)
+      }
+      const sCmp = (sevWeight[b.severity] || 0) - (sevWeight[a.severity] || 0)
+      return sCmp !== 0 ? sCmp : a.createdAt.localeCompare(b.createdAt)
+    })
+    return list
+  }, [bugs, sortOrder])
 
   useEffect(() => {
     if (!isFullscreen) return
@@ -202,6 +221,18 @@ export default function BugGanttChartView({ bugs, onSelectBug }: BugGanttChartVi
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <select
+            value={sortOrder}
+            onChange={(e) => setSortOrder(e.target.value as 'oldest' | 'newest' | 'severity')}
+            className="filter-select"
+            style={{ fontSize: '11px', padding: '4px 24px 4px 9px' }}
+            title="Urutan baris Gantt"
+          >
+            <option value="oldest">Urutkan: Tanggal Terdahulu</option>
+            <option value="newest">Urutkan: Tanggal Terbaru</option>
+            <option value="severity">Urutkan: Prioritas Tertinggi</option>
+          </select>
+
           <div style={{ display: 'inline-flex', background: '#f1f5f9', padding: '2px', borderRadius: '7px', border: '1px solid var(--border)' }}>
             <button
               type="button"
@@ -322,7 +353,7 @@ export default function BugGanttChartView({ bugs, onSelectBug }: BugGanttChartVi
             </div>
 
             {/* Rows */}
-            {bugs.map((bug) => {
+            {sortedBugs.map((bug) => {
               const { segments, days } = buildSegments(bug, todayMs)
               const isDone = bug.status === 'Verified' || bug.status === 'Closed'
               const sevStyle = getSeverityStyle(bug.severity)

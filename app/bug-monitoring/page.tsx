@@ -93,6 +93,8 @@ export default function BugMonitoringPage() {
   const [severityFilter, setSeverityFilter] = useState('ALL')
   const [viewMode, setViewMode] = useState<'table' | 'gantt'>('table')
   const [missingLifecycleCols, setMissingLifecycleCols] = useState(false)
+  const [sortKey, setSortKey] = useState<'id' | 'category' | 'title' | 'photo' | 'reporter' | 'pic' | 'createdAt' | 'severity' | 'status'>('createdAt')
+  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc')
 
   // Modal & Lightbox
   const [modalOpen, setModalOpen] = useState(false)
@@ -193,6 +195,58 @@ export default function BugMonitoringPage() {
       return true
     })
   }, [bugs, searchQuery, categoryFilter, milestoneFilter, statusFilter, severityFilter])
+
+  const handleToggleSort = (key: typeof sortKey) => {
+    if (sortKey === key) {
+      setSortDir((prev) => (prev === 'asc' ? 'desc' : 'asc'))
+    } else {
+      setSortKey(key)
+      setSortDir(key === 'createdAt' || key === 'severity' || key === 'photo' ? 'desc' : 'asc')
+    }
+  }
+
+  const sortedBugs = useMemo(() => {
+    const sevWeight: Record<BugSeverity, number> = { Critical: 4, High: 3, Medium: 2, Low: 1 }
+    const statusWeight: Record<BugStatus, number> = { Open: 1, 'In Progress': 2, Fixed: 3, Verified: 4, Closed: 5 }
+    const photoCount = (b: ProjectBug) =>
+      (b.photosBefore?.length ?? (b.photoData ? 1 : 0)) + (b.photosAfter?.length ?? 0)
+
+    const list = [...filteredBugs]
+    list.sort((a, b) => {
+      let cmp = 0
+      switch (sortKey) {
+        case 'id':
+          cmp = a.id.localeCompare(b.id)
+          break
+        case 'category':
+          cmp = (a.category || 'Bug').localeCompare(b.category || 'Bug')
+          break
+        case 'title':
+          cmp = a.title.localeCompare(b.title)
+          break
+        case 'photo':
+          cmp = photoCount(a) - photoCount(b)
+          break
+        case 'reporter':
+          cmp = a.reporter.localeCompare(b.reporter)
+          break
+        case 'pic':
+          cmp = a.pic.localeCompare(b.pic)
+          break
+        case 'createdAt':
+          cmp = a.createdAt.localeCompare(b.createdAt)
+          break
+        case 'severity':
+          cmp = (sevWeight[a.severity] || 0) - (sevWeight[b.severity] || 0)
+          break
+        case 'status':
+          cmp = (statusWeight[a.status] || 0) - (statusWeight[b.status] || 0)
+          break
+      }
+      return sortDir === 'asc' ? cmp : -cmp
+    })
+    return list
+  }, [filteredBugs, sortKey, sortDir])
 
   const handleQuickStatusChange = async (bugId: string, newStatus: BugStatus) => {
     const today = new Date().toISOString().slice(0, 10)
@@ -705,27 +759,53 @@ export default function BugMonitoringPage() {
           <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12px' }}>
             <thead>
               <tr style={{ background: '#f8fafc', borderBottom: '2px solid var(--border)', textAlign: 'left', color: 'var(--text-muted)', fontSize: '11px' }}>
-                <th style={{ padding: '9px 10px', fontWeight: 800 }}>ID</th>
-                <th style={{ padding: '9px 10px', fontWeight: 800 }}>Klasifikasi</th>
-                <th style={{ padding: '9px 10px', fontWeight: 800 }}>Nama Item & Catatan</th>
-                <th style={{ padding: '9px 10px', fontWeight: 800 }}>Foto</th>
-                <th style={{ padding: '9px 10px', fontWeight: 800 }}>Reporter</th>
-                <th style={{ padding: '9px 10px', fontWeight: 800 }}>PIC</th>
-                <th style={{ padding: '9px 10px', fontWeight: 800 }}>Riwayat Tanggal</th>
-                <th style={{ padding: '9px 10px', fontWeight: 800 }}>Prioritas</th>
-                <th style={{ padding: '9px 10px', fontWeight: 800 }}>Status</th>
+                {(
+                  [
+                    { key: 'id', label: 'ID' },
+                    { key: 'category', label: 'Klasifikasi' },
+                    { key: 'title', label: 'Nama Item & Catatan' },
+                    { key: 'photo', label: 'Foto' },
+                    { key: 'reporter', label: 'Reporter' },
+                    { key: 'pic', label: 'PIC' },
+                    { key: 'createdAt', label: 'Riwayat Tanggal' },
+                    { key: 'severity', label: 'Prioritas' },
+                    { key: 'status', label: 'Status' },
+                  ] as const
+                ).map((col) => {
+                  const isActive = sortKey === col.key
+                  return (
+                    <th
+                      key={col.key}
+                      onClick={() => handleToggleSort(col.key)}
+                      style={{
+                        padding: '9px 10px',
+                        fontWeight: 800,
+                        cursor: 'pointer',
+                        userSelect: 'none',
+                        whiteSpace: 'nowrap',
+                        color: isActive ? 'var(--primary)' : 'var(--text-muted)',
+                      }}
+                      title={`Urutkan berdasarkan ${col.label}`}
+                    >
+                      {col.label}{' '}
+                      <span style={{ fontSize: '10px', opacity: isActive ? 1 : 0.4 }}>
+                        {isActive ? (sortDir === 'asc' ? '▲' : '▼') : '⇅'}
+                      </span>
+                    </th>
+                  )
+                })}
                 <th style={{ padding: '9px 10px', fontWeight: 800, textAlign: 'right' }}>Aksi</th>
               </tr>
             </thead>
             <tbody>
-              {filteredBugs.length === 0 ? (
+              {sortedBugs.length === 0 ? (
                 <tr>
                   <td colSpan={10} style={{ padding: '28px', textAlign: 'center', color: 'var(--text-muted)', fontWeight: 600 }}>
                     Belum ada item yang sesuai filter.
                   </td>
                 </tr>
               ) : (
-                filteredBugs.map((bug) => {
+                sortedBugs.map((bug) => {
                   const catStyle = getCategoryStyle(bug.category || 'Bug')
                   const stStyle = getBugStatusStyle(bug.status)
                   const svStyle = getSeverityStyle(bug.severity)
