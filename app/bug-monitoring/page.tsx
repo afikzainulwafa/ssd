@@ -392,7 +392,7 @@ export default function BugMonitoringPage() {
   return (
     <PageShell
       title="Adjustment & Bug Monitoring"
-      subtitle="Pelacakan temuan bug, adjustment, enhancement, screenshot bukti, reporter, dan status"
+      subtitle="Tracking temuan bug, adjustment, & enhancement"
       icon={<Bug size={18} />}
       iconVariant="orange"
       topbarExtra={topbarExtra}
