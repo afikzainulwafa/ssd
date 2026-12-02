@@ -1156,7 +1156,16 @@ export default function BugMonitoringPage() {
                               <img
                                 src={src}
                                 alt={`${section}-${idx + 1}`}
-                                style={{ width: '58px', height: '46px', objectFit: 'cover', borderRadius: '6px', border: '1px solid var(--border)' }}
+                                onClick={(ev) => {
+                                  ev.stopPropagation()
+                                  setLightboxData({
+                                    title: formState.title || (editingBug ? editingBug.id : 'Preview Foto'),
+                                    before: formState.photosBefore || [],
+                                    after: formState.photosAfter || [],
+                                  })
+                                }}
+                                title="Klik untuk perbesar foto"
+                                style={{ width: '58px', height: '46px', objectFit: 'cover', borderRadius: '6px', border: '1px solid var(--border)', cursor: 'zoom-in' }}
                               />
                               <button
                                 type="button"
