@@ -512,11 +512,9 @@ export default function BugMonitoringPage() {
             })}
           </div>
 
-          <div style={{ display: 'inline-flex', background: '#f1f5f9', padding: '3px', borderRadius: '8px', border: '1px solid var(--border)' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
             <button
               type="button"
-              onClick={() => setViewMode('table')}
               onClick={() => setShowPriorityInfo((prev) => !prev)}
               title="Panduan Prioritas (Critical, High, Medium, Low)"
               aria-expanded={showPriorityInfo}
@@ -524,11 +522,6 @@ export default function BugMonitoringPage() {
                 display: 'inline-flex',
                 alignItems: 'center',
                 gap: '5px',
-                padding: '4px 10px',
-                borderRadius: '6px',
-                border: 'none',
-                background: viewMode === 'table' ? '#ffffff' : 'transparent',
-                color: viewMode === 'table' ? 'var(--primary)' : 'var(--text-muted)',
                 padding: '5px 10px',
                 borderRadius: '8px',
                 border: `1px solid ${showPriorityInfo ? '#90caf9' : 'var(--border)'}`,
@@ -537,34 +530,10 @@ export default function BugMonitoringPage() {
                 fontSize: '11px',
                 fontWeight: 700,
                 cursor: 'pointer',
-                boxShadow: viewMode === 'table' ? '0 1px 3px rgba(0,0,0,0.08)' : 'none',
               }}
             >
-              <LayoutList size={13} />
-              Tabel ({filteredBugs.length})
               <Info size={14} />
               Panduan Prioritas
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewMode('gantt')}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '5px',
-                padding: '4px 10px',
-                borderRadius: '6px',
-                border: 'none',
-                background: viewMode === 'gantt' ? '#ffffff' : 'transparent',
-                color: viewMode === 'gantt' ? 'var(--primary)' : 'var(--text-muted)',
-                fontSize: '11px',
-                fontWeight: 700,
-                cursor: 'pointer',
-                boxShadow: viewMode === 'gantt' ? '0 1px 3px rgba(0,0,0,0.08)' : 'none',
-              }}
-            >
-              <GanttChartSquare size={13} />
-              Gantt Timeline
             </button>
 
             <div style={{ display: 'inline-flex', background: '#f1f5f9', padding: '3px', borderRadius: '8px', border: '1px solid var(--border)' }}>
