@@ -1,6 +1,7 @@
 'use client'
 
-import React, { useMemo } from 'react'
+import React, { useMemo, useState, useEffect } from 'react'
+import { Maximize2, Minimize2 } from 'lucide-react'
 import { MilestoneDef, ProjectTask, TaskStatus } from '@/lib/project-monitoring-data'
 
 interface GanttChartViewProps {
@@ -31,7 +32,19 @@ function getStatusColor(status: TaskStatus): { bar: string; bg: string; text: st
 }
 
 export default function GanttChartView({ milestones, tasks, onSelectTask }: GanttChartViewProps) {
-  const { minMs, maxMs, totalMs, months, todayPct } = useMemo(() => {
+  const [isFullscreen, setIsFullscreen] = useState(false)
+  const [zoomLevel, setZoomLevel] = useState<'normal' | 'wide'>('normal')
+
+  useEffect(() => {
+    if (!isFullscreen) return
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setIsFullscreen(false)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [isFullscreen])
+
+  const { minMs, totalMs, months, todayPct } = useMemo(() => {
     const allDates: number[] = []
     milestones.forEach((m) => {
       allDates.push(parseDateMs(m.startDate), parseDateMs(m.targetDate))
@@ -70,7 +83,7 @@ export default function GanttChartView({ milestones, tasks, onSelectTask }: Gant
     const nowMs = Date.now()
     const tPct = nowMs >= min && nowMs <= max ? ((nowMs - min) / total) * 100 : null
 
-    return { minMs: min, maxMs: max, totalMs: total, months: monthList, todayPct: tPct }
+    return { minMs: min, totalMs: total, months: monthList, todayPct: tPct }
   }, [milestones, tasks])
 
   const grouped = useMemo(() => {
@@ -90,11 +103,119 @@ export default function GanttChartView({ milestones, tasks, onSelectTask }: Gant
     )
   }
 
-  return (
-    <div style={{ border: '1px solid var(--border)', borderRadius: '10px', overflow: 'hidden', background: '#ffffff' }}>
-      <div style={{ overflowX: 'auto' }}>
-        <div style={{ minWidth: '860px' }}>
-          {/* Header Row */}
+  const timelineMinWidth = Math.max(1100, months.length * (zoomLevel === 'wide' ? 420 : 280)) + 290
+
+  const content = (
+    <div
+      style={
+        isFullscreen
+          ? {
+              position: 'fixed',
+              inset: 0,
+              zIndex: 1050,
+              background: '#ffffff',
+              padding: '16px 20px',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '10px',
+            }
+          : { display: 'flex', flexDirection: 'column', gap: '8px' }
+      }
+    >
+      {/* Toolbar */}
+      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '10px' }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '12px', fontSize: '11px', fontWeight: 700, color: 'var(--text-muted)' }}>
+          {isFullscreen && (
+            <span style={{ fontSize: '14px', fontWeight: 800, color: 'var(--text)', marginRight: '6px' }}>
+              Gantt Chart — Monitoring Proyek IT
+            </span>
+          )}
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+            <span style={{ width: '10px', height: '8px', borderRadius: '3px', background: '#2e7d32' }} /> Done
+          </span>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+            <span style={{ width: '10px', height: '8px', borderRadius: '3px', background: '#1565d8' }} /> In Progress
+          </span>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+            <span style={{ width: '10px', height: '8px', borderRadius: '3px', background: '#7b1fa2' }} /> In Review
+          </span>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+            <span style={{ width: '10px', height: '8px', borderRadius: '3px', background: '#e53935' }} /> Blocked
+          </span>
+        </div>
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <div style={{ display: 'inline-flex', background: '#f1f5f9', padding: '2px', borderRadius: '7px', border: '1px solid var(--border)' }}>
+            <button
+              type="button"
+              onClick={() => setZoomLevel('normal')}
+              style={{
+                padding: '3px 9px',
+                borderRadius: '5px',
+                border: 'none',
+                background: zoomLevel === 'normal' ? '#ffffff' : 'transparent',
+                color: zoomLevel === 'normal' ? 'var(--primary)' : 'var(--text-muted)',
+                fontSize: '11px',
+                fontWeight: 700,
+                cursor: 'pointer',
+              }}
+            >
+              Normal
+            </button>
+            <button
+              type="button"
+              onClick={() => setZoomLevel('wide')}
+              style={{
+                padding: '3px 9px',
+                borderRadius: '5px',
+                border: 'none',
+                background: zoomLevel === 'wide' ? '#ffffff' : 'transparent',
+                color: zoomLevel === 'wide' ? 'var(--primary)' : 'var(--text-muted)',
+                fontSize: '11px',
+                fontWeight: 700,
+                cursor: 'pointer',
+              }}
+            >
+              Lebar (Scroll)
+            </button>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setIsFullscreen((prev) => !prev)}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '5px',
+              padding: '5px 10px',
+              borderRadius: '7px',
+              border: '1px solid var(--border)',
+              background: isFullscreen ? '#e3effd' : '#ffffff',
+              color: isFullscreen ? '#0d47a1' : 'var(--text)',
+              fontSize: '11px',
+              fontWeight: 700,
+              cursor: 'pointer',
+            }}
+          >
+            {isFullscreen ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
+            {isFullscreen ? 'Keluar Layar Penuh (Esc)' : 'Layar Penuh'}
+          </button>
+        </div>
+      </div>
+
+      {/* Scrollable Container */}
+      <div
+        style={{
+          border: '1px solid var(--border)',
+          borderRadius: '10px',
+          background: '#ffffff',
+          overflow: 'auto',
+          maxHeight: isFullscreen ? 'calc(100vh - 82px)' : '520px',
+          flex: isFullscreen ? 1 : undefined,
+        }}
+      >
+        <div style={{ minWidth: `${timelineMinWidth}px` }}>
+          {/* Sticky Header Row */}
           <div
             style={{
               display: 'grid',
@@ -104,9 +225,21 @@ export default function GanttChartView({ milestones, tasks, onSelectTask }: Gant
               fontSize: '11px',
               fontWeight: 800,
               color: 'var(--text-muted)',
+              position: 'sticky',
+              top: 0,
+              zIndex: 6,
             }}
           >
-            <div style={{ padding: '10px 12px', borderRight: '1px solid var(--border)' }}>
+            <div
+              style={{
+                padding: '10px 12px',
+                borderRight: '1px solid var(--border)',
+                position: 'sticky',
+                left: 0,
+                zIndex: 7,
+                background: '#f8fafc',
+              }}
+            >
               Milestone / Deliverable
             </div>
             <div style={{ position: 'relative', height: '36px' }}>
@@ -151,7 +284,19 @@ export default function GanttChartView({ milestones, tasks, onSelectTask }: Gant
                     alignItems: 'center',
                   }}
                 >
-                  <div style={{ padding: '8px 12px', borderRight: '1px solid var(--border)', fontSize: '12px', fontWeight: 800, color: 'var(--text)' }}>
+                  <div
+                    style={{
+                      padding: '8px 12px',
+                      borderRight: '1px solid var(--border)',
+                      fontSize: '12px',
+                      fontWeight: 800,
+                      color: 'var(--text)',
+                      position: 'sticky',
+                      left: 0,
+                      zIndex: 4,
+                      background: '#f1f5f9',
+                    }}
+                  >
                     {milestone.code}: {milestone.title}
                   </div>
                   <div style={{ position: 'relative', height: '32px' }}>
@@ -210,6 +355,10 @@ export default function GanttChartView({ milestones, tasks, onSelectTask }: Gant
                           padding: '8px 12px 8px 20px',
                           borderRight: '1px solid var(--border)',
                           overflow: 'hidden',
+                          position: 'sticky',
+                          left: 0,
+                          zIndex: 4,
+                          background: '#ffffff',
                         }}
                       >
                         <div style={{ fontSize: '11px', fontWeight: 700, color: 'var(--text)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
@@ -299,4 +448,6 @@ export default function GanttChartView({ milestones, tasks, onSelectTask }: Gant
       </div>
     </div>
   )
+
+  return content
 }

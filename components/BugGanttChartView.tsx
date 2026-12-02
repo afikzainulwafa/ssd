@@ -1,6 +1,7 @@
 'use client'
 
-import React, { useMemo } from 'react'
+import React, { useMemo, useState, useEffect } from 'react'
+import { Maximize2, Minimize2 } from 'lucide-react'
 import { ProjectBug } from '@/lib/bug-monitoring-db'
 
 interface BugGanttChartViewProps {
@@ -87,7 +88,19 @@ function buildSegments(bug: ProjectBug, todayMs: number): { segments: TimelineSe
 }
 
 export default function BugGanttChartView({ bugs, onSelectBug }: BugGanttChartViewProps) {
-  const { minMs, totalMs, ticks, todayPct, todayMs } = useMemo(() => {
+  const [isFullscreen, setIsFullscreen] = useState(false)
+  const [zoomLevel, setZoomLevel] = useState<'normal' | 'wide'>('normal')
+
+  useEffect(() => {
+    if (!isFullscreen) return
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setIsFullscreen(false)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [isFullscreen])
+
+  const { minMs, totalMs, ticks, todayPct, todayMs, totalDays } = useMemo(() => {
     const now = new Date()
     const tMs = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
 
@@ -119,7 +132,7 @@ export default function BugGanttChartView({ bugs, onSelectBug }: BugGanttChartVi
 
     const tPct = tMs >= min && tMs <= max ? ((tMs - min) / total) * 100 : null
 
-    return { minMs: min, totalMs: total, ticks: tickList, todayPct: tPct, todayMs: tMs }
+    return { minMs: min, totalMs: total, ticks: tickList, todayPct: tPct, todayMs: tMs, totalDays }
   }, [bugs])
 
   if (bugs.length === 0) {
@@ -130,45 +143,147 @@ export default function BugGanttChartView({ bugs, onSelectBug }: BugGanttChartVi
     )
   }
 
-  return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-      {/* Legend */}
-      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '14px', fontSize: '11px', fontWeight: 700, color: 'var(--text-muted)' }}>
-        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
-          <span style={{ width: '12px', height: '8px', borderRadius: '3px', background: '#e53935' }} /> Open
-        </span>
-        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
-          <span style={{ width: '12px', height: '8px', borderRadius: '3px', background: '#1565d8' }} /> In Progress
-        </span>
-        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
-          <span style={{ width: '12px', height: '8px', borderRadius: '3px', background: '#f57c00' }} /> Fixed (Menunggu Verifikasi)
-        </span>
-        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
-          <span style={{ width: '12px', height: '8px', borderRadius: '3px', background: '#2e7d32' }} /> Verified / Closed
-        </span>
-        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
-          <span style={{ width: '2px', height: '12px', background: '#ef4444' }} /> Hari Ini
-        </span>
-      </div>
+  const timelineMinWidth = Math.max(1150, totalDays * (zoomLevel === 'wide' ? 40 : 22)) + 320
 
-      <div style={{ border: '1px solid var(--border)', borderRadius: '10px', overflow: 'hidden', background: '#ffffff' }}>
-        <div style={{ overflowX: 'auto' }}>
-          <div style={{ minWidth: '860px' }}>
-            {/* Header */}
-            <div
+  return (
+    <div
+      style={
+        isFullscreen
+          ? {
+              position: 'fixed',
+              inset: 0,
+              zIndex: 1050,
+              background: '#ffffff',
+              padding: '16px 20px',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '10px',
+            }
+          : { display: 'flex', flexDirection: 'column', gap: '8px' }
+      }
+    >
+      {/* Legend & Controls */}
+      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '10px' }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '14px', fontSize: '11px', fontWeight: 700, color: 'var(--text-muted)' }}>
+          {isFullscreen && (
+            <span style={{ fontSize: '14px', fontWeight: 800, color: 'var(--text)', marginRight: '6px' }}>
+              Gantt Timeline — Adjustment & Bug Monitoring
+            </span>
+          )}
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+            <span style={{ width: '12px', height: '8px', borderRadius: '3px', background: '#e53935' }} /> Open
+          </span>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+            <span style={{ width: '12px', height: '8px', borderRadius: '3px', background: '#1565d8' }} /> In Progress
+          </span>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+            <span style={{ width: '12px', height: '8px', borderRadius: '3px', background: '#f57c00' }} /> Fixed (Menunggu Verifikasi)
+          </span>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+            <span style={{ width: '12px', height: '8px', borderRadius: '3px', background: '#2e7d32' }} /> Verified / Closed
+          </span>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+            <span style={{ width: '2px', height: '12px', background: '#ef4444' }} /> Hari Ini
+          </span>
+        </div>
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <div style={{ display: 'inline-flex', background: '#f1f5f9', padding: '2px', borderRadius: '7px', border: '1px solid var(--border)' }}>
+            <button
+              type="button"
+              onClick={() => setZoomLevel('normal')}
               style={{
-                display: 'grid',
-                gridTemplateColumns: '320px 1fr',
-                background: '#f8fafc',
-                borderBottom: '2px solid var(--border)',
+                padding: '3px 9px',
+                borderRadius: '5px',
+                border: 'none',
+                background: zoomLevel === 'normal' ? '#ffffff' : 'transparent',
+                color: zoomLevel === 'normal' ? 'var(--primary)' : 'var(--text-muted)',
                 fontSize: '11px',
-                fontWeight: 800,
-                color: 'var(--text-muted)',
+                fontWeight: 700,
+                cursor: 'pointer',
               }}
             >
-              <div style={{ padding: '10px 12px', borderRight: '1px solid var(--border)' }}>
-                Item Bug / Adjustment / Enhancement
-              </div>
+              Normal
+            </button>
+            <button
+              type="button"
+              onClick={() => setZoomLevel('wide')}
+              style={{
+                padding: '3px 9px',
+                borderRadius: '5px',
+                border: 'none',
+                background: zoomLevel === 'wide' ? '#ffffff' : 'transparent',
+                color: zoomLevel === 'wide' ? 'var(--primary)' : 'var(--text-muted)',
+                fontSize: '11px',
+                fontWeight: 700,
+                cursor: 'pointer',
+              }}
+            >
+              Lebar (Scroll)
+            </button>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setIsFullscreen((prev) => !prev)}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '5px',
+              padding: '5px 10px',
+              borderRadius: '7px',
+              border: '1px solid var(--border)',
+              background: isFullscreen ? '#e3effd' : '#ffffff',
+              color: isFullscreen ? '#0d47a1' : 'var(--text)',
+              fontSize: '11px',
+              fontWeight: 700,
+              cursor: 'pointer',
+            }}
+          >
+            {isFullscreen ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
+            {isFullscreen ? 'Keluar Layar Penuh (Esc)' : 'Layar Penuh'}
+          </button>
+        </div>
+      </div>
+
+      <div
+        style={{
+          border: '1px solid var(--border)',
+          borderRadius: '10px',
+          background: '#ffffff',
+          overflow: 'auto',
+          maxHeight: isFullscreen ? 'calc(100vh - 82px)' : '520px',
+          flex: isFullscreen ? 1 : undefined,
+        }}
+      >
+        <div style={{ minWidth: `${timelineMinWidth}px` }}>
+          {/* Sticky Header */}
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: '320px 1fr',
+              background: '#f8fafc',
+              borderBottom: '2px solid var(--border)',
+              fontSize: '11px',
+              fontWeight: 800,
+              color: 'var(--text-muted)',
+              position: 'sticky',
+              top: 0,
+              zIndex: 6,
+            }}
+          >
+            <div
+              style={{
+                padding: '10px 12px',
+                borderRight: '1px solid var(--border)',
+                position: 'sticky',
+                left: 0,
+                zIndex: 7,
+                background: '#f8fafc',
+              }}
+            >
+              Item Bug / Adjustment / Enhancement
+            </div>
               <div style={{ position: 'relative', height: '34px' }}>
                 {ticks.map((tk, idx) => (
                   <div
@@ -209,7 +324,17 @@ export default function BugGanttChartView({ bugs, onSelectBug }: BugGanttChartVi
                     background: '#ffffff',
                   }}
                 >
-                  <div style={{ padding: '8px 12px', borderRight: '1px solid var(--border)', overflow: 'hidden' }}>
+                  <div
+                    style={{
+                      padding: '8px 12px',
+                      borderRight: '1px solid var(--border)',
+                      overflow: 'hidden',
+                      position: 'sticky',
+                      left: 0,
+                      zIndex: 4,
+                      background: '#ffffff',
+                    }}
+                  >
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' }}>
                       <span style={{ fontSize: '11px', fontWeight: 700, color: 'var(--text)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                         <span style={{ color: 'var(--primary)', marginRight: '5px' }}>{bug.id}</span>
@@ -302,7 +427,6 @@ export default function BugGanttChartView({ bugs, onSelectBug }: BugGanttChartVi
                 </div>
               )
             })}
-          </div>
         </div>
       </div>
     </div>
